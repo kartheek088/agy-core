@@ -8,9 +8,9 @@ import { comparison, snapshot, structure } from './quality/snapshot.mjs';
 import { availability, freshness, verify } from './quality/verify.mjs';
 import { recordVisual, visualCheck } from './quality/visual.mjs';
 
-const actions = ['init', 'revise', 'show', 'audit', 'save-findings', 'review', 'record-review', 'verify', 'visual', 'gate', 'checks'];
-const mutations = new Set(['init', 'revise', 'save-findings', 'record-review', 'verify', 'visual']);
-const usage = 'Usage: quality.mjs init|revise|show|audit|save-findings|review|record-review|verify|visual|gate|checks --root PATH [--task ID] [--request JSON]';
+const actions = ['init', 'revise', 'list', 'show', 'delete', 'audit', 'save-findings', 'review', 'record-review', 'verify', 'visual', 'gate', 'checks'];
+const mutations = new Set(['init', 'revise', 'delete', 'save-findings', 'record-review', 'verify', 'visual']);
+const usage = 'Usage: quality.mjs init|revise|list|show|delete|audit|save-findings|review|record-review|verify|visual|gate|checks --root PATH [--task ID] [--request JSON]';
 
 function args(values) {
   const [action, ...options] = values;
@@ -25,7 +25,9 @@ function args(values) {
   if (action === 'checks' && !flags.size) return { action };
   if (!flags.has('--root')) throw new Error('An approved --root must be explicit.');
   const taskId = flags.get('--task');
-  if (!(action === 'audit' && taskId === undefined) && !validTaskId(taskId)) {
+  if (action === 'list') {
+    if (taskId !== undefined || flags.has('--request')) throw new Error('List accepts only --root.');
+  } else if (!(action === 'audit' && taskId === undefined) && !validTaskId(taskId)) {
     throw new Error('Use a task ID with up to 40 lowercase letters, digits and hyphens.');
   }
   let request;
@@ -129,6 +131,17 @@ function execute(repo, state, options) {
       state.put('quality', store);
       return { ...summary(task), baseline: baseline.fingerprint, limits: baseline.limits };
     }
+    if (action === 'list') {
+      return {
+        tasks: store.map(item => ({
+          ...summary(item),
+          baseline: item.baseline.fingerprint,
+          findingCount: item.findings.length,
+          evidenceCount: item.evidence.length,
+          hasReview: Boolean(item.review),
+        })),
+      };
+    }
     const task = obtain(store, taskId);
     if (action === 'show') return { ...summary(task), revisions: task.revisions,
       baseline: task.baseline.fingerprint, findingCount: task.findings.length };
@@ -136,6 +149,13 @@ function execute(repo, state, options) {
       revise(task, request);
       state.put('quality', store);
       return summary(task);
+    }
+    if (action === 'delete') {
+      if (Object.keys(request).some(key => key !== 'confirm') || request.confirm !== true) {
+        throw new Error('Explicit confirmation is required to delete the quality task.');
+      }
+      state.put('quality', store.filter(row => row !== task));
+      return { deleted: taskId };
     }
     const current = snapshot(repo);
     if (action === 'gate') return gate(task, current);

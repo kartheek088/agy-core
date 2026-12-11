@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import {
-  budget, canonicalRoot, fingerprint, MAX_FILE, MAX_FILES, MAX_SOURCE, omitted, read, readParallel,
+  budget, canonicalRoot, fingerprint, MAX_FILE, MAX_FILES, MAX_SOURCE, normalizeScope, omitted, read, readParallel,
   safePath, textSource, withinBudget, withRepository,
 } from './repository.mjs';
-import { context, fileLookup, parseArgs } from './intelligence.mjs';
-import { graph } from './graph.mjs';
+import { context, fileLookup, parseArgs, repoMap } from './intelligence.mjs';
+import { graph, loadAliases } from './graph.mjs';
 import { buildIndex, words } from './index.mjs';
 import { freshRecords } from './memory.mjs';
 import { withState } from './state.mjs';
@@ -14,6 +14,7 @@ import { visualContext } from './visual/context.mjs';
 const fields = {
   overview: [],
   visual: ['file', 'limit'],
+  map: ['focus', 'limit'],
   lookup: ['query', 'file', 'depth', 'limit', 'expand'],
   trace: ['symbol', 'depth', 'limit', 'expand'],
   impact: ['symbol', 'file', 'depth', 'limit', 'expand'],
@@ -51,11 +52,11 @@ function argumentsFor(args) {
   try { request = JSON.parse(flags.get('--request')); }
   catch { throw new Error('Batch request must be valid JSON.'); }
   if (!object(request) || Object.keys(request).some(key =>
-    !['operations', 'concurrency', 'bytes', 'timeoutMs'].includes(key)) ||
+    !['operations', 'scope', 'concurrency', 'bytes', 'timeoutMs'].includes(key)) ||
     !Array.isArray(request.operations) || request.operations.length < 1 || request.operations.length > 8) {
     throw new Error('Batch requires between one and eight operations.');
   }
-  return { root: canonicalRoot(flags.get('--root')), operations: request.operations,
+  return { root: canonicalRoot(flags.get('--root')), scope: normalizeScope(request.scope), operations: request.operations,
     concurrency: bounded(request.concurrency, 2, 1, 4), bytes: bounded(request.bytes, 12000, 3000, 32000),
     timeout: bounded(request.timeoutMs, 1000, 100, 2000) };
 }
@@ -67,11 +68,16 @@ function validate(input, path) {
   const { op, ...values } = input;
   for (const [key, value] of Object.entries(values)) {
     if (!fields[op].includes(key)) throw new Error('Unsupported operation field.');
+    if (value === undefined) continue;
     if (['file', 'symbol', 'query'].includes(key) &&
         (typeof value !== 'string' || !value.trim() || value.length > 320 || /[\x00-\x1f\x7f]/.test(value))) {
       throw new Error('Invalid text argument.');
     }
     if (key === 'expand' && typeof value !== 'boolean') throw new Error('Expand must be boolean.');
+    if (key === 'focus' && (!Array.isArray(value) || value.length < 1 || value.length > 8 ||
+        value.some(item => typeof item !== 'string' || !safePath(item)))) {
+      throw new Error('Focus requires 1–8 safe repository-relative paths.');
+    }
     if (['depth', 'limit', 'start', 'end'].includes(key) && !Number.isSafeInteger(value)) {
       throw new Error('Expected an integer argument.');
     }
@@ -89,13 +95,18 @@ function validate(input, path) {
   }
   if (op === 'overview') return { op };
   if (op === 'visual') return { op, ...values, limit: bounded(values.limit, 8, 1, 12) };
+  if (op === 'map') {
+    const args = ['map', ...(values.focus ? ['--focus', values.focus.join(',')] : []),
+      ...(values.limit !== undefined ? ['--limit', String(values.limit)] : [])];
+    return { op, options: parseArgs(args, path), limit: bounded(values.limit, 24, 1, 32) };
+  }
   if (op === 'tests' && Boolean(values.file) === Boolean(values.symbol)) {
     throw new Error('Tests requires exactly one file or symbol.');
   }
   const command = op === 'tests' ? values.file ? 'impact' : 'trace' : op;
   const args = [command];
   for (const [key, value] of Object.entries(values)) {
-    if (key === 'limit' && op === 'tests') continue;
+    if (value === undefined || key === 'limit' && op === 'tests') continue;
     if (key === 'expand') {
       if (value) args.push('--expand');
     } else args.push('--' + key, String(value));
@@ -107,6 +118,7 @@ function validate(input, path) {
 const source = {
   overview: 'safe tracked Git index paths',
   visual: 'tracked manifest, stylesheet excerpts and path conventions',
+  map: 'tracked worktree source, AST definitions and static import centrality',
   lookup: 'tracked worktree source',
   trace: 'tracked worktree source and static import edges',
   impact: 'tracked worktree source and static import edges',
@@ -263,6 +275,7 @@ export async function batch(args) {
 }
 
 export async function executeBatch(request, signal, identity) {
+  const scope = normalizeScope(request.scope);
   return withRepository(request.root, async repo => {
     const baseNotes = [...omitted];
     const results = [];
@@ -290,7 +303,7 @@ export async function executeBatch(request, signal, identity) {
             readOnly: true, priorities: [...new Set(structural.flatMap(({ options: { flags } }) =>
               words(flags.symbol ?? flags.query ?? flags.file)))].slice(0, 24),
           }));
-          edges = graph(indexed.entries);
+          edges = graph(indexed.entries, loadAliases(repo, indexed.entries));
           indexed.reuseExcerpts = true;
         } catch (error) { indexError = error; }
         indexNotes = [...omitted];
@@ -320,7 +333,8 @@ export async function executeBatch(request, signal, identity) {
             const key = JSON.stringify({ ...query, flags: keyFlags });
             const saved = memo.get(key);
             if (!saved || saved.data.limit < limit && saved.data.nextOffset !== null) {
-              const result = context(repo, null, task.options, indexed, edges);
+              const result = task.op === 'map' ? repoMap(repo, task.options, indexed, edges) :
+                context(repo, null, task.options, indexed, edges);
               memo.set(key, { notes: [...omitted], data: result });
             }
             const match = memo.get(key);
@@ -371,5 +385,5 @@ export async function executeBatch(request, signal, identity) {
       indexedFiles: indexed.entries.size, cacheHits: indexed.info.hits, parsed: indexed.info.parsed,
       readBytes: indexed.info.readBytes,
     });
-  }, request.operations.some(item => item?.op === 'visual') ? 'visual' : false, identity);
+  }, request.operations.some(item => item?.op === 'visual') ? 'visual' : false, identity, scope);
 }

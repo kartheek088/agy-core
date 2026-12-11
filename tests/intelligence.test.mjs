@@ -478,3 +478,56 @@ process.on('exit', () => fs.writeFileSync(2, 'parses=' + parses));
     assert.deepEqual(readdirSync(f.directory()), []);
   }
 });
+
+test('trace resolves directory barrel imports written as dot or double-dot', t => {
+  const f = setup(t, {
+    'lib/index.mjs': 'export function helper() { return 1; }\n',
+    'lib/consumer.mjs': "import { helper } from '.';\nexport const value = helper();\n",
+    'lib/nested/deep.mjs': "import { helper } from '..';\nexport const nested = helper();\n",
+  });
+  const report = f.json(['trace', '--symbol', 'helper', '--read-only']);
+  assert.deepEqual(report.results.map(row => row.path).sort(), ['lib/consumer.mjs', 'lib/index.mjs', 'lib/nested/deep.mjs']);
+});
+
+test('graph resolves tsconfig paths and package.json subpath imports', t => {
+  const f = setup(t, {
+    'tsconfig.json': '// JSONC comment\n{\n  "compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@/*": ["./src/*"], },\n  },\n}\n',
+    'package.json': '{"name":"alias-fixture","imports":{"#utils/*":"./src/utils/*.mjs"}}\n',
+    'src/auth.ts': 'export function verifyToken() { return true; }\n',
+    'src/utils/format.mjs': 'export function fmt(x: string) { return x; }\n',
+    'src/app.ts': "import { verifyToken } from '@/auth';\nimport { fmt } from '#utils/format';\nexport const ok = verifyToken() && fmt('a');\n",
+  });
+  const traced = f.json(['trace', '--symbol', 'verifyToken', '--read-only']);
+  assert.deepEqual(traced.results.map(row => row.path).sort(), ['src/app.ts', 'src/auth.ts']);
+  const impacted = f.json(['impact', '--file', 'src/utils/format.mjs', '--read-only']);
+  assert.ok(impacted.results.some(row => row.path === 'src/app.ts'));
+});
+
+test('monorepo scope filters inventory before file limits and preserves existing cache', t => {
+  const files = {};
+  for (let i = 0; i < 305; i++) {
+    files[`packages/a/file-${String(i).padStart(3, '0')}.mjs`] = `export const a${i} = ${i};\n`;
+  }
+  files['packages/z/target.mjs'] = 'export function targetFn() { return 42; }\n';
+  files['packages/z/caller.mjs'] = "import { targetFn } from './target.mjs';\nexport const out = targetFn();\n";
+  const f = setup(t, files);
+  f.json(['index', '--scope', 'packages/a']);
+  const scoped = f.json(['trace', '--symbol', 'targetFn', '--scope', 'packages/z']);
+  assert.deepEqual(scoped.results.map(row => row.path).sort(), ['packages/z/caller.mjs', 'packages/z/target.mjs']);
+  assert.ok(scoped.incomplete.some(note => note.includes('scoped inventory')));
+  const cachedA = f.json(['lookup', '--query', 'a000', '--scope', 'packages/a', '--read-only']);
+  assert.ok(cachedA.results.some(row => row.path === 'packages/a/file-000.mjs'));
+});
+
+test('map ranks central dependency hubs above leaf tests within byte budgets', t => {
+  const f = setup(t, {
+    'src/core.mjs': 'export function coreApi() { return 1; }\n',
+    'src/a.mjs': "import { coreApi } from './core.mjs';\nexport const a = coreApi();\n",
+    'src/b.mjs': "import { coreApi } from './core.mjs';\nexport const b = coreApi();\n",
+    'tests/core.test.mjs': "import { coreApi } from '../src/core.mjs';\nif (!coreApi()) throw Error('fail');\n",
+  });
+  const mapped = f.json(['map', '--read-only']);
+  assert.equal(mapped.operation, 'map');
+  assert.equal(mapped.results[0].path, 'src/core.mjs');
+  assert.equal(mapped.results.at(-1).path, 'tests/core.test.mjs');
+});

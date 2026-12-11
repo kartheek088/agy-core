@@ -46,6 +46,7 @@ test('task revisions preserve original user wording and separate agent interpret
   revised.items.push({ id: 'replacement', kind: 'acceptance', origin: 'user', text: 'Preserve totals and ordering.' });
   assert.equal(f.json('revise', revised).revision, 1);
   assert.equal(f.json('show').revisions[0].spec.items[0].text, initial.items[0].text);
+  assert.deepEqual(f.json('list', undefined, { noTask: true }).tasks.map(row => row.id), ['quality']);
   const gate = f.json('gate');
   assert.equal(gate.status, 'incomplete');
   assert.deepEqual(gate.unfinished.map(row => row.id), ['replacement']);
@@ -53,6 +54,9 @@ test('task revisions preserve original user wording and separate agent interpret
   const other = join(f.base, 'other');
   createFixture(other, cases.incomplete.files);
   assert.equal(f.run('show', undefined, { root: other }).status, 1);
+  assert.match(f.run('delete', { confirm: false }).stderr, /confirmation/i);
+  assert.equal(f.json('delete', { confirm: true }).deleted, 'quality');
+  assert.deepEqual(f.json('list', undefined, { noTask: true }).tasks, []);
 });
 
 test('read-only audit checks exact visible source refs, deduplicates and calibrates claims', t => {

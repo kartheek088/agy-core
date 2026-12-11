@@ -4,14 +4,16 @@ Each process binds to the single project selected at launch. Tool arguments are 
 
 | Read-only tool | Main inputs and result |
 | --- | --- |
-| `agy_context` | `query`, optional `file`, `depth`, `expand`, `memory`, `limit`, `offset`. Ranks tracked source and returns excerpts and pagination. File-scoped lookups use lexical evidence and their own offset. |
-| `agy_trace` | `symbol`, optional `depth`, `expand`, `limit`, `offset`. Returns an exact symbol's definitions, references, static dependencies and candidate tests. |
-| `agy_impact` | Exactly one `file` or `symbol`, plus optional graph and page settings. Reports likely consumers and candidate tests. |
-| `agy_batch` | `operations` with one to eight entries, each with `op`. Supports `overview`, `lookup`, `trace`, `impact`, `tests`, `read`, `changes` and `memory`. Optional `concurrency`, `bytes`, `timeoutMs`. Each operation has status and provenance. Evidence IDs are zero-based indexes into the shared `excerpts` and `edges` arrays. |
+| `agy_context` | `query`, optional `file`, `scope`, `depth`, `expand`, `memory`, `limit`, `offset`. Ranks tracked source and returns excerpts and pagination. File-scoped lookups use lexical evidence and their own offset. |
+| `agy_map` | Optional `scope`, `focus`, `limit`, `offset`, `bytes`. Ranks key modules, exports and routes by dependency centrality within a budget. |
+| `agy_trace` | `symbol`, optional `scope`, `depth`, `expand`, `limit`, `offset`. Returns an exact symbol's definitions, references, static dependencies and candidate tests. |
+| `agy_impact` | Exactly one `file` or `symbol`, plus optional `scope`, graph and page settings. Reports likely consumers and candidate tests. |
+| `agy_batch` | `operations` with one to eight entries, each with `op`, plus optional `scope`. Supports `overview`, `visual`, `map`, `lookup`, `trace`, `impact`, `tests`, `read`, `changes` and `memory`. Optional `concurrency`, `bytes`, `timeoutMs`. Each operation has status and provenance. Evidence IDs are zero-based indexes into the shared `excerpts` and `edges` arrays. |
 | `agy_memory` | Optional `id`, or `limit` and `offset`. Returns local notes with staleness and writer-supplied trust labels. |
 | `agy_route` | `intent`, optional `files`, `depth`, `outputs`, `independent`, `knownPaths`, `risks` and `profile`. Returns workflow and verification suggestions. Skill names refer to native AGY workflows. |
 | `agy_recovery` | `cause`, `retries`, `changed` and `idempotent`. Returns bounded retry advice. |
 | `agy_audit` | `findings` with exact evidence ranges, optional quality `taskId`. Checks supplied claims against source and evidence requirements. Independent validation of reachability and business impact remains necessary. |
+| `agy_quality` | `action` is `list`, `show` or `checks`. Provide `taskId` for `show`. Lists quality tasks, shows one baseline summary or reports available check tools. |
 | `agy_review` | Quality `taskId`. Compares the saved baseline with the current fingerprint, changed paths, scope and recorded evidence. |
 | `agy_completion` | Quality `taskId`. Evaluates unfinished requirements, findings, reviewer claims and check freshness. |
 | `agy_task` | `action` is `list`, `show` or `resume`. Provide `taskId` for show and resume. Returns checkpoints, ready steps and artifact freshness. |
@@ -27,7 +29,7 @@ Launch with both `--state-dir /canonical/private/state` and `--allow-state-write
 | --- | --- |
 | `agy_memory_write` | `add` and `update` accept a typed `record`. `update` and `delete` require an `id`. `clear` clears this project's notes. |
 | `agy_task_write` | Top-level `taskId`. `start` takes a title, requirements and dependency steps. `update` takes the current `revision` and changed fields. `delete` takes the current revision. |
-| `agy_quality_write` | Top-level `taskId`. `init` and `revise` take a typed `spec`. `save-findings` stores audited claims. `record-review` stores a provenance attestation. `verify` runs the fixed `javascript-syntax` or `python-syntax` parser and saves freshness evidence. |
+| `agy_quality_write` | Top-level `taskId`. `init` and `revise` take a typed `spec`. `save-findings` stores audited claims. `record-review` stores a provenance attestation. `verify` runs `javascript-syntax` or `python-syntax`, or records a manual `status` (`unverified`, `blocked`, `not-applicable`) and `reason` for any check. `delete` removes the quality record. |
 
 For example, the following batch reuses a graph and compares the current worktree with the index.
 

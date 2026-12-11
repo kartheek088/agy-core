@@ -151,12 +151,13 @@ export function buildIndex(repo, state, options) {
     const current = new Map();
     const oldPaths = new Map();
     const currentPaths = new Set(repo.paths.map(([path]) => path));
+    const scoped = Boolean(repo.scope?.length);
     const info = { hits: 0, hashHits: 0, parsed: 0, removed: 0, renames: 0, readBytes: 0 };
     for (const [path, entry] of previous) {
       if (!currentPaths.has(path)) {
         if (oldPaths.has(entry.hash)) oldPaths.set(entry.hash, null);
         else oldPaths.set(entry.hash, entry);
-        info.removed++;
+        if (!scoped) info.removed++;
       }
     }
     const queues = { js: [], py: [] };
@@ -225,10 +226,11 @@ export function buildIndex(repo, state, options) {
     if ([...current.values()].some(entry => entry.analysis === 'fallback')) omitted.add('index contains lexical fallback');
     if ([...current.values()].some(entry => entry.keywordTruncated)) omitted.add('per-file keyword limit');
     if (!readOnly &&
-        (!saved || info.removed || info.hits !== current.size || saved.entries.length !== current.size)) {
+        (!saved || info.removed || info.hits !== current.size || (!scoped && saved.entries.length !== current.size))) {
       try {
+        const entries = scoped ? [...current, ...[...previous].filter(([path]) => !current.has(path))].slice(0, MAX_FILES) : [...current];
         info.writtenBytes = state.put('cache', {
-          format: version, updatedAt: new Date().toISOString(), entries: [...current],
+          format: version, updatedAt: new Date().toISOString(), entries,
         });
       } catch (error) {
         if (error.message === 'Project cache byte limit exceeded.') {

@@ -1,7 +1,7 @@
 import { MAX_FILE, MAX_FILES, MAX_SOURCE, budget, hasSensitiveContent, omitted, read, textSource } from '../repository.mjs';
 import { digest } from '../state.mjs';
 import { buildIndex } from '../index.mjs';
-import { graph, traverse } from '../graph.mjs';
+import { graph, loadAliases, traverse } from '../graph.mjs';
 import { safeAsset, visualAsset } from '../visual/assets.mjs';
 
 const testPath = /(?:^|\/)(?:tests?|__tests__|specs?)(?:\/|$)|[._-](?:test|spec)\.|(?:^|\/)test_/i;
@@ -42,7 +42,7 @@ export function structure(repo, state, capture) {
       omitted.add('structural summaries outside the verified snapshot');
     }
   }
-  const edges = graph(indexed.entries);
+  const edges = graph(indexed.entries, loadAliases(repo, indexed.entries));
   const profiles = [];
   for (const [path, entry] of indexed.entries) {
     if (entry.analysis !== 'ast' || entry.truncated) continue;

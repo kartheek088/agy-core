@@ -27,15 +27,19 @@ const validLookup = value => !value.file || value.expand !== true && value.depth
 const fileLookupHint = 'A file-scoped query cannot use graph expansion, depth or memory.';
 const graphOptions = { limit, depth, expand: z.boolean().optional() };
 const offset = integer(0, 300).optional();
+const scope = list(path, 4, 1).optional();
 
-export const context = object({ ...lookup, offset: integer(0, MAX_FILE).optional(), memory: z.boolean().optional() })
+export const context = object({ ...lookup, scope, offset: integer(0, MAX_FILE).optional(), memory: z.boolean().optional() })
   .refine(validLookup, fileLookupHint).refine(value => value.file || (value.offset ?? 0) <= 300,
     'Use an offset of at most 300 for repository-wide queries.');
-export const trace = object({ symbol, ...graphOptions, offset });
-export const impact = object({ ...target, ...graphOptions, offset }).refine(oneTarget, requireTarget);
+export const trace = object({ symbol, scope, ...graphOptions, offset });
+export const impact = object({ ...target, scope, ...graphOptions, offset }).refine(oneTarget, requireTarget);
+export const map = object({ scope, focus: list(path, 8, 1).optional(), limit, offset, bytes: integer(2000, 24000).optional() });
 
 const batchOperation = z.discriminatedUnion('op', [
   object({ op: z.literal('overview') }),
+  object({ op: z.literal('visual'), file: path.optional(), limit: integer(1, 12).optional() }),
+  object({ op: z.literal('map'), focus: list(path, 8, 1).optional(), limit }),
   object({ op: z.literal('lookup'), ...lookup }).refine(validLookup, fileLookupHint),
   object({ op: z.literal('trace'), symbol, ...graphOptions }),
   object({ op: z.literal('impact'), ...target, ...graphOptions }).refine(oneTarget, requireTarget),
@@ -47,7 +51,7 @@ const batchOperation = z.discriminatedUnion('op', [
   object({ op: z.literal('memory'), query, limit: integer(1, 20).optional() }),
 ]);
 export const batch = object({
-  operations: list(batchOperation, 8, 1), concurrency: integer(1, 4).optional(),
+  operations: list(batchOperation, 8, 1), scope, concurrency: integer(1, 4).optional(),
   bytes: integer(3000, 24000).optional(), timeoutMs: integer(100, 2000).optional(),
 });
 
@@ -100,6 +104,8 @@ const finding = object({
 const findings = list(finding, 16);
 export const audit = object({ taskId: taskId.optional(), findings });
 export const qualityRead = object({ taskId });
+export const qualityInspect = object({ action: oneOf('list', 'show', 'checks'), taskId: taskId.optional() })
+  .refine(value => (value.action === 'show') === (value.taskId !== undefined), 'Use a task ID only for show.');
 const check = oneOf('javascript-syntax', 'python-syntax', 'project-tests', 'project-lint', 'dependencies', 'visual-browser');
 const checks = list(check, 6).optional();
 const specification = object({
@@ -118,7 +124,11 @@ export const qualityWrite = object({ taskId, confirm, change: z.discriminatedUni
   object({ action: z.literal('save-findings'), findings }),
   object({ action: z.literal('record-review'), kind: oneOf('independent', 'self'),
     result: oneOf('clear', 'issues', 'unverified'), provenance: note(200), summary: note(600) }),
-  object({ action: z.literal('verify'), check: oneOf('javascript-syntax', 'python-syntax') }),
+  object({ action: z.literal('verify'), check, status: oneOf('unverified', 'blocked', 'not-applicable').optional(),
+    reason: note(600).optional() }).refine(value => value.status === undefined ?
+    ['javascript-syntax', 'python-syntax'].includes(value.check) && value.reason === undefined :
+    value.reason !== undefined, 'Manual verify dispositions require status and reason; automated checks support syntax only.'),
+  object({ action: z.literal('delete') }),
 ]) });
 
 export const taskRead = object({ action: oneOf('list', 'show', 'resume'), taskId: taskId.optional() })

@@ -27,7 +27,7 @@ export async function recordVisual(repo, options) {
   const current = snapshot(repo);
   const observed = Object.hasOwn(request, 'native') ? nativeObservation(request.native) :
     await capture(repo, request.capture);
-  const after = freshInventoryBudget(() => withRepository(root, snapshot, true));
+  const after = freshInventoryBudget(() => withRepository(root, snapshot, true, options.identity));
   const expected = new Map(current.files.map(({ path, hash }) => [path, hash]));
   const changed = current.fingerprint !== after.fingerprint ||
     observed.assets?.some(({ path, hash }) => expected.get(path) !== hash);

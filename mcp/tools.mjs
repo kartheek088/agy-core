@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { executeBatch } from '../scripts/batch.mjs';
 import { buildIndex, words } from '../scripts/index.mjs';
-import { context, fileLookup, parseArgs } from '../scripts/intelligence.mjs';
+import { context, fileLookup, parseArgs, repoMap } from '../scripts/intelligence.mjs';
 import { memoryCommand } from '../scripts/memory.mjs';
 import { runQuality } from '../scripts/quality.mjs';
 import { freshInventoryBudget, omitted, storageUnavailable, withApprovedDirectory, withRepository } from '../scripts/repository.mjs';
@@ -76,28 +76,34 @@ export function createServer({ root, identity, allowWrites }) {
     });
   }
 
-  const repo = (run, mode = false) => withRepository(root, run, mode, identity);
+  const repo = (run, mode = false, scope = null) => withRepository(root, run, mode, identity, scope);
   const state = (repository, run, write = false) => withState(root, repository.identity, run, !write);
   const task = (action, id, request) => runTask(root, action, id, request, identity);
   const quality = (action, taskId, request) => runQuality({ action, root, taskId, request, identity });
   function retrieve(operation, input) {
+    const { scope, focus, ...rest } = input;
     const args = [operation];
-    for (const [key, value] of Object.entries(input)) {
+    if (scope?.length) args.push('--scope', scope.join(','));
+    if (focus?.length) args.push('--focus', focus.join(','));
+    for (const [key, value] of Object.entries(rest)) {
+      if (value === undefined || value === false) continue;
       if (value === true) args.push('--' + key);
-      else if (value !== false) args.push('--' + key, String(value));
+      else args.push('--' + key, String(value));
     }
     const options = parseArgs(args, root);
     return repo(repository => {
       let data;
       if (operation === 'lookup' && options.flags.file) data = fileLookup(repository, options);
       else {
-        const priorities = words(input.query ?? input.symbol ?? input.file).slice(0, 10);
+        const priorities = words(input.query ?? input.symbol ?? input.file ?? '').slice(0, 10);
         let entered = false;
         const run = projectState => {
           entered = true;
-          return context(repository, projectState, options, buildIndex(repository, projectState, {
+          const indexed = buildIndex(repository, projectState, {
             readOnly: true, allowTransient: true, priorities,
-          }));
+          });
+          return operation === 'map' ? repoMap(repository, options, indexed) :
+            context(repository, projectState, options, indexed);
         };
         try { data = state(repository, run); }
         catch (error) {
@@ -106,19 +112,28 @@ export function createServer({ root, identity, allowWrites }) {
           data = run(null);
         }
       }
+      if (operation === 'map' && input.bytes) {
+        while (data.results.length > 1 && Buffer.byteLength(JSON.stringify({ ...data, incomplete: [...omitted] })) > input.bytes) {
+          const dropped = data.results.pop();
+          data.nextOffset = dropped.candidateOffset;
+          omitted.add('output byte limit');
+        }
+      }
       return { ...data, incomplete: [...omitted] };
-    });
+    }, false, scope ?? null);
   }
 
   tool('context', 'Search tracked source for keywords and symbols with bounded excerpts. Use the optional file for a targeted lookup.',
     schema.context, input => retrieve('lookup', input));
+  tool('map', 'Rank key modules, exports and routes by dependency centrality within a budget.',
+    schema.map, input => retrieve('map', input));
   tool('trace', 'Trace an exact symbol through static dependency edges, consumers and related tests.',
     schema.trace, input => retrieve('trace', input));
   tool('impact', 'Find likely affected consumers and tests for a tracked file or symbol using static imports.',
     schema.impact, input => retrieve('impact', input));
   tool('batch', 'Reuse one inventory and graph across up to eight operations. Excerpt and edge IDs index shared arrays.',
-    schema.batch, async ({ operations, bytes = 12000, concurrency = 2, timeoutMs = 1000 }, signal) => {
-      const output = await executeBatch({ root, operations, bytes, concurrency, timeout: timeoutMs }, signal, identity);
+    schema.batch, async ({ operations, scope, bytes = 12000, concurrency = 2, timeoutMs = 1000 }, signal) => {
+      const output = await executeBatch({ root, scope, operations, bytes, concurrency, timeout: timeoutMs }, signal, identity);
       const { root: approvedPath, ...data } = JSON.parse(output);
       return data;
     });
@@ -135,6 +150,8 @@ export function createServer({ root, identity, allowWrites }) {
     schema.recovery, recovery);
   tool('audit', 'Validate supplied findings against current source lines and evidence requirements.',
     schema.audit, ({ taskId, findings }) => quality('audit', taskId, { findings }));
+  tool('quality', 'List or inspect local quality tasks, or check built-in and optional verification tool availability.',
+    schema.qualityInspect, ({ action, taskId }) => action === 'checks' ? quality('checks') : quality(action, taskId));
   tool('review', 'Compare a saved quality baseline with current files, scope and verification evidence.',
     schema.qualityRead, ({ taskId }) => quality('review', taskId));
   tool('completion', 'Evaluate the recorded quality task for incomplete requirements, stale checks and unresolved findings.',
@@ -165,7 +182,8 @@ export function createServer({ root, identity, allowWrites }) {
   tool('task_write', 'With operator approval, start, update or delete a local checkpoint. Updates and deletes require the current revision.',
     schema.taskWrite, ({ taskId, change: { action, ...request } }) => task(action, taskId,
       action === 'delete' ? { ...request, confirm: true } : request), true, true);
-  tool('quality_write', 'With operator approval, save a quality baseline, findings or review attestation, or run and record fixed syntax checks.',
-    schema.qualityWrite, ({ taskId, change: { action, spec, ...request } }) => quality(action, taskId, spec ?? request), true, true);
+  tool('quality_write', 'With operator approval, save or delete a quality baseline, save findings or review attestation, or record/run verification checks.',
+    schema.qualityWrite, ({ taskId, change: { action, spec, ...request } }) =>
+      quality(action, taskId, action === 'delete' ? { confirm: true } : (spec ?? request)), true, true);
   return server;
 }

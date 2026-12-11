@@ -248,9 +248,24 @@ function discoverQuality(root, device, candidates) {
   return present;
 }
 
-export function inventory(root, device, scratch, mode = false) {
+export function normalizeScope(scope) {
+  if (!scope || (Array.isArray(scope) && !scope.length)) return null;
+  const raw = Array.isArray(scope) ? scope : [scope];
+  if (raw.length > 4) throw new Error('Specify at most four scope prefixes.');
+  return [...new Set(raw.map(item => {
+    if (typeof item !== 'string') throw new Error('Scope prefixes must be safe repository-relative paths.');
+    const trimmed = item.replace(/\/+$/, '');
+    if (!trimmed || !safePath(trimmed) || hasSensitiveContent(trimmed)) {
+      throw new Error('Scope prefixes must be safe repository-relative paths.');
+    }
+    return trimmed;
+  }))];
+}
+
+export function inventory(root, device, scratch, mode = false, scope = null) {
   const quality = mode === true;
   const visual = quality || mode === 'visual';
+  const prefixes = normalizeScope(scope);
   const index = read(root, '.git/index', MAX_INDEX, device);
   if (!index) throw new Error('A readable, bounded index in a standalone .git directory is required.');
   const format = [['sha1', 20], ['sha256', 32]].find(([algorithm, length]) =>
@@ -262,10 +277,17 @@ export function inventory(root, device, scratch, mode = false) {
   writeFileSync(join(scratch, '.git/index'), index);
   const indexRecords = git(['ls-files', '--cached', '--stage', '-z'], scratch);
   const records = indexRecords.toString('utf8').split('\0').filter(Boolean);
-  if (records.length > MAX_PATHS) omitted.add('tracked path limit');
+  const scopedRecords = prefixes ? records.filter(record => {
+    const tab = record.indexOf('\t');
+    if (tab === -1) return false;
+    const path = record.slice(tab + 1);
+    return prefixes.some(prefix => path === prefix || path.startsWith(prefix + '/'));
+  }) : records;
+  if (prefixes) omitted.add('scoped inventory; paths outside scope excluded');
+  if (scopedRecords.length > MAX_PATHS) omitted.add('tracked path limit');
   const candidates = new Map();
   const regular = new RegExp('^100(?:644|755) ([a-f0-9]{' + hashBytes * 2 + '}) 0\\t(.+)$', 's');
-  for (const record of records.slice(0, MAX_PATHS)) {
+  for (const record of scopedRecords.slice(0, MAX_PATHS)) {
     const entry = regular.exec(record);
     if (!entry) {
       omitted.add('non-regular or unmerged index entries');
@@ -314,7 +336,7 @@ export function inventory(root, device, scratch, mode = false) {
   }
   const paths = [...candidates].filter(([path]) => !ignored.has(path));
   const visualPaths = paths.filter(([path, oid]) => oid && visualAsset(path));
-  if (!quality) return { algorithm, paths: paths.filter(([path]) => source.test(path)), visualPaths };
+  if (!quality) return { algorithm, scope: prefixes, paths: paths.filter(([path]) => source.test(path)), visualPaths };
   return { algorithm, visualPaths, paths: paths.filter(([path, oid]) => oid && source.test(path)),
     qualityPaths: paths.filter(([path]) => source.test(path) || extraQualityInput.test(path) || visualAsset(path)),
     qualityPresent: omitted.has('workspace discovery limit') || omitted.has('workspace directory unavailable') ? null : present,
@@ -366,7 +388,7 @@ function checkIdentity(root, approvedIdentity) {
   return actual;
 }
 
-export function withRepository(path, run, mode = false, approvedIdentity) {
+export function withRepository(path, run, mode = false, approvedIdentity, scope = null) {
   const slash = openSync('/', dirFlags);
   let root;
   let scratch;
@@ -392,7 +414,7 @@ export function withRepository(path, run, mode = false, approvedIdentity) {
     let indexed;
     try {
       scratch = mkdtempSync(join(temp, 'agy-context-'));
-      indexed = inventory(root, device, scratch, mode);
+      indexed = inventory(root, device, scratch, mode, scope);
     } catch (error) {
       if (!storageUnavailable(error)) throw error;
       throw new Error('Temporary ' + (scratch ? 'Git inventory write' : 'workspace creation (mkdtemp)') +

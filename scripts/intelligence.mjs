@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { budget, canonicalRoot, fingerprint, MAX_FILE, omitted, read, safePath, storageUnavailable, textSource, withRepository } from './repository.mjs';
+import { budget, canonicalRoot, fingerprint, MAX_FILE, normalizeScope, omitted, read, safePath, storageUnavailable, textSource, withRepository } from './repository.mjs';
 import { buildIndex, inspectCache, keywordCounter, words } from './index.mjs';
-import { graph, location, lookupPaths, traverse } from './graph.mjs';
+import { graph, loadAliases, location, lookupPaths, rankFiles, traverse } from './graph.mjs';
 import { memoryCommand, freshRecords } from './memory.mjs';
 import { digest, withState } from './state.mjs';
 
 const operations = {
-  lookup: ['query', 'file', 'expand', 'memory', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
-  trace: ['symbol', 'expand', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
-  impact: ['file', 'symbol', 'expand', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
-  index: ['refresh'],
+  lookup: ['query', 'file', 'scope', 'expand', 'memory', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
+  trace: ['symbol', 'scope', 'expand', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
+  impact: ['file', 'symbol', 'scope', 'expand', 'depth', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
+  map: ['scope', 'focus', 'limit', 'offset', 'bytes', 'refresh', 'read-only'],
+  index: ['scope', 'refresh'],
   cache: ['confirm'],
   memory: ['id', 'confirm', 'limit', 'offset', 'bytes'],
 };
@@ -55,9 +56,14 @@ export function parseArgs(args, approvedPath) {
     }
     return value;
   }
-  return { operation, action, flags, path: approvedPath ?? canonicalRoot(flags.root),
+  const scope = flags.scope ? normalizeScope(flags.scope.split(',')) : null;
+  const focus = flags.focus ? flags.focus.split(',') : [];
+  if (focus.length > 8 || focus.some(item => !item || !safePath(item))) {
+    throw new Error('Focus requires 1–8 safe repository-relative paths.');
+  }
+  return { operation, action, flags, scope, focus, path: approvedPath ?? canonicalRoot(flags.root),
     depth: number('depth', flags.expand && operation !== 'lookup' ? 5 : operation === 'lookup' ? 2 : 4, 0, 5),
-    limit: number('limit', 12, 1, 32),
+    limit: number('limit', operation === 'map' ? 24 : 12, 1, 32),
     offset: number('offset', 0, 0, operation === 'lookup' && flags.file ? MAX_FILE : 300),
     bytes: number('bytes', 12000, 2000, 32000) };
 }
@@ -67,6 +73,7 @@ export const usage = [
   '  trace --symbol NAME          Trace dependencies, consumers and related tests',
   '  impact --file PATH           Trace affected consumers and tests (--symbol NAME also accepted)',
   '  lookup --query WORDS         Search paths, symbols and source (--file PATH scopes to one file)',
+  '  map [--focus PATHS]          Rank key modules, exports and routes within a budget',
   '  batch --request JSON         Combine read-only context operations',
   '  index | cache ACTION | memory ACTION',
   '  Graph options: --depth 0..5, --expand, --limit, --offset, --bytes.',
@@ -135,7 +142,7 @@ function excerpt(repo, path, entry, indexed) {
   return typeof body === 'string' ? body.split(/\r?\n/) : null;
 }
 
-export function context(repo, state, options, indexed, edges = graph(indexed.entries)) {
+export function context(repo, state, options, indexed, edges = graph(indexed.entries, loadAliases(repo, indexed.entries))) {
   const { operation, flags, depth, offset, limit } = options;
   const { entries, info } = indexed;
   const symbol = flags.symbol;
@@ -278,9 +285,43 @@ export function context(repo, state, options, indexed, edges = graph(indexed.ent
   if (nextOffset !== null) omitted.add('result page limit');
   const unresolved = [...edges.outgoing.values()].flat().filter(edge => !edge.to).length;
   if (unresolved) omitted.add('unresolved imports in indexed scope');
-  return { operation, ...(focused ? { selection: 'focused' } : {}),
+  return { operation, ...(focused ? { selection: 'focused' } : {}), ...(repo.scope ? { scope: repo.scope } : {}),
     indexedFiles: entries.size, cache: info, unresolved, candidates: results.length,
     offset, limit, nextOffset, requirements, results: output };
+}
+
+export function repoMap(repo, options, indexed, edges = graph(indexed.entries, loadAliases(repo, indexed.entries))) {
+  const { entries, info } = indexed;
+  const { offset, limit, focus = [] } = options;
+  const scores = rankFiles(entries, edges, focus);
+  const ranked = [...entries].map(([path, entry]) => ({
+    path, entry, score: scores.get(path) ?? 0,
+    inDegree: (edges.incoming.get(path) ?? []).length,
+    outDegree: (edges.outgoing.get(path) ?? []).filter(edge => edge.to).length,
+  })).sort((a, b) => b.score - a.score || b.inDegree - a.inDegree || a.path.localeCompare(b.path, 'en'));
+  const output = [];
+  let consumed = offset;
+  for (const item of ranked.slice(offset, offset + limit)) {
+    if (!budget()) {
+      omitted.add('retrieval time limit');
+      break;
+    }
+    const candidateOffset = consumed++;
+    const { path, entry, score, inDegree, outDegree } = item;
+    output.push({
+      path, candidateOffset, score, test: matchesTest(path), analysis: entry.analysis, inDegree, outDegree,
+      exports: entry.definitions.filter(row => row[0] === 'export').slice(0, 8).map(row => ({ name: row[1], line: row[2] })),
+      symbols: entry.definitions.filter(row => row[0] !== 'export').slice(0, 10).map(row => ({ kind: row[0], name: row[1], line: row[2] })),
+      routes: entry.routes.slice(0, 6).map(row => ({ method: row[0], path: row[1], line: row[2] })),
+    });
+  }
+  const nextOffset = consumed < ranked.length ? consumed : null;
+  if (nextOffset !== null) omitted.add('result page limit');
+  return {
+    operation: 'map', ...(repo.scope ? { scope: repo.scope } : {}),
+    indexedFiles: entries.size, cache: info, candidates: ranked.length,
+    offset, limit, nextOffset, results: output,
+  };
 }
 
 function write(report, bytes) {
@@ -309,7 +350,7 @@ export function advanced(args) {
     withRepository(path, repo => write(fileLookup(repo, options), bytes));
     return;
   }
-  const retrieval = ['lookup', 'trace', 'impact'].includes(operation);
+  const retrieval = ['lookup', 'trace', 'impact', 'map'].includes(operation);
   const memoryRead = operation === 'memory' && ['list', 'get'].includes(action);
   const cacheInspect = operation === 'cache' && action === 'inspect';
   if (operation === 'cache' && !cacheInspect && (action !== 'rebuild' || !flags.confirm)) {
@@ -323,6 +364,7 @@ export function advanced(args) {
       const indexed = buildIndex(repo, state, { rebuild: operation === 'cache', refresh: flags.refresh,
         readOnly: readOnly || transient, allowTransient: retrieval,
         priorities: words((flags.query ?? flags.symbol ?? flags.file ?? '').slice(0, 240)).slice(0, 10) });
+      if (operation === 'map') return repoMap(repo, options, indexed);
       return retrieval ? context(repo, state, options, indexed) :
         { indexedFiles: indexed.entries.size, cache: indexed.info };
     }
@@ -346,5 +388,5 @@ export function advanced(args) {
       report = retrieve(null, true);
     }
     write(report, bytes);
-  });
+  }, false, undefined, options.scope);
 }
