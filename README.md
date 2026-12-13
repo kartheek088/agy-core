@@ -4,6 +4,32 @@
 
 It gives AI coding agents bounded, descriptor-pinned codebase retrieval, static dependency graphs, centrality-ranked repo maps, workflow routing, revisioned task checkpoints, and evidence-backed quality gates—without sending telemetry, opening network listeners, or executing untrusted repository code.
 
+## Quick start for Antigravity CLI
+
+Use a non-root Linux account with Node 22.13+, npm, Git and AGY on PATH. Keep the trusted checkout in place. If you already cloned AGY-Core, run the install command from that checkout.
+
+```sh
+git clone https://github.com/kartheek088/agy-core.git "$HOME/agy-core"
+node "$HOME/agy-core/cli.mjs" install
+export PATH="$HOME/.local/bin:$PATH"
+cd /path/to/your/git-project
+agy-core connect
+agy-core doctor
+```
+
+Restart AGY and ask it to call `agy_health`. Check the tool invocation in the session. If needed, add the PATH line to your shell profile.
+
+| Command | Effect |
+| --- | --- |
+| `agy-core install` | Refreshes locked dependencies with lifecycle scripts disabled, installs the native plugin and links the CLI in ~/.local/bin. |
+| `agy-core connect [path]` | Tests read-only MCP health before replacing the single user-wide agy-core binding. Defaults to the current directory. |
+| `agy-core status` | Shows the native plugin and configured project without starting MCP. |
+| `agy-core doctor` | Checks plugin discovery and the default profile, then starts a separate stdio client and calls agy_health. |
+| `agy-core update` | Fast-forwards a clean main checkout from origin and reruns installation. Restart AGY afterward. |
+| `agy-core uninstall` | Removes the user-wide plugin, managed MCP entry and CLI link. Keeps the checkout, dependencies and project state. |
+
+The binding remains active across projects. Run `connect` again to switch projects or after changing Node executables. For isolated workspace configuration or custom server options, use the [manual setup](mcp/INSTALL.md) instead. The CLI expects the default ~/.gemini/config/mcp_config.json profile. Install and update can access npm and Git remotes. No npm package publication is required.
+
 ## Table of Contents
 
 - [Project Overview](#project-overview)
@@ -362,7 +388,7 @@ There is no separate build step or configured repository linter script in `packa
 
 ## Security & Trust Boundaries
 
-* **No network calls, telemetry, or arbitrary command execution:** AGY-Core never executes repository code, hooks, `tsconfig.json` `extends` outside the repo, or package scripts.
+* **Local repository analysis:** The retrieval engine never executes repository code, hooks, `tsconfig.json` `extends` outside the repo, or package scripts.
 * **Symlink & path-traversal defense:** All repository and state reads pin directory descriptors via `/proc/self/fd` with `O_NOFOLLOW`, reject hard-linked files (`nlink !== 1`), and block cross-device mounts.
 * **Untrusted data posture:** Returned code excerpts, notes, and diagnostics are untrusted repository data. Heuristic secret filters reduce—but cannot guarantee elimination of—credential exposure.
 * **Deployment boundaries:** Treat MCP `--root` and `--state-dir` selections as operator-approved boundaries, and run untrusted repositories inside an OS sandbox or read-only snapshot.

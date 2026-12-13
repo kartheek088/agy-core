@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { createFixture } from '../benchmarks/repository.mjs';
+
+const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
+function profile(t) {
+  const home = mkdtempSync(join(tmpdir(), 'agy-core-profile-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { HOME: home, PATH: process.env.PATH };
+  const config = join(home, '.gemini/config/mcp_config.json');
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd: home, env, encoding: 'utf8', timeout: 20000 });
+  return { home, env, config, run };
+}
+
+test('CLI refuses to replace customized MCP settings or another executable', t => {
+  const { home, config, run } = profile(t);
+  mkdirSync(join(home, '.gemini/config'), { recursive: true });
+  const original = JSON.stringify({ mcpServers: { 'agy-core': { command: 'other' } } });
+  writeFileSync(config, original);
+  for (const action of ['connect', 'uninstall']) {
+    assert.match(run(action).stderr, /customized/);
+    assert.equal(readFileSync(config, 'utf8'), original);
+  }
+  mkdirSync(join(home, '.local/bin'), { recursive: true });
+  writeFileSync(join(home, '.local/bin/agy-core'), 'other');
+  assert.match(run('install').stderr, /Another executable/);
+});
+
+test('CLI validates a project before switching and checks live MCP health', t => {
+  const { home, env, config, run } = profile(t);
+  if (spawnSync('agy', ['--version'], { env, cwd: home }).status !== 0) return t.skip('AGY unavailable');
+  const native = fileURLToPath(new URL('../scripts/plugin.mjs', import.meta.url));
+  const install = spawnSync(process.execPath, [native, 'global-install'], { env, cwd: home, encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stderr);
+  const first = join(home, 'first project');
+  const second = join(home, 'second');
+  for (const root of [first, second]) createFixture(root, { 'main.js': 'export const value = 1;' });
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.notEqual(run('doctor').status, 0);
+  ok('connect', first);
+  assert.ok(ok('status').includes(first));
+  const saved = readFileSync(config, 'utf8');
+  assert.notEqual(run('connect', home).status, 0);
+  assert.equal(readFileSync(config, 'utf8'), saved);
+  ok('connect', second);
+  const report = ok('doctor');
+  assert.ok(report.includes(second));
+  assert.match(report, /agy_health OK/);
+  ok('uninstall');
+  assert.match(ok('status'), /Plugin: absent/);
+  assert.ok(!existsSync(config) || !JSON.parse(readFileSync(config)).mcpServers?.['agy-core']);
+});

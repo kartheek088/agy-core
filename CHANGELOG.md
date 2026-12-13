@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an Antigravity CLI installer, project connection, live health check, status, update and removal commands.
+
 - Fixed batch indexing when a map shares a request with other structural operations.
 - Retained package subpath imports in dependency graphs. The next index build refreshes older cache entries.
 - Shared byte budgeting across CLI and MCP maps, including pagination and oversized single results.

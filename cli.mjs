@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const self = fileURLToPath(import.meta.url);
+const base = dirname(self);
+const server = join(base, 'mcp/server.mjs');
+const link = join(homedir(), '.local/bin/agy-core');
+const config = join(homedir(), '.gemini/config/mcp_config.json');
+const usage = 'agy-core install | connect [project] | status | doctor | update | uninstall';
+const node = process.execPath;
+const json = path => JSON.parse(readFileSync(path, 'utf8'));
+
+function run(command, ...args) {
+  const result = spawnSync(command, args, { cwd: base, encoding: 'utf8', timeout: 120000 });
+  if (result.error || result.status !== 0) {
+    throw new Error(command + ' ' + args.slice(0, 2).join(' ') + ' failed. ' +
+      (result.error?.message ?? result.stderr.trim().slice(-400)));
+  }
+  return result.stdout.trim();
+}
+
+function linked() {
+  try { return readlinkSync(link) === self; }
+  catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'EINVAL') return false;
+    throw error;
+  }
+}
+
+function binding() {
+  const entry = existsSync(config) && json(config).mcpServers?.['agy-core'];
+  if (!entry) return null;
+  const args = entry.args;
+  if (!Array.isArray(args) || args.length !== 3 || args[0] !== server || args[1] !== '--root' ||
+      typeof args[2] !== 'string' || Object.keys(entry).some(k => !['command','args','disabled'].includes(k))) {
+    throw new Error('Existing agy-core MCP configuration is customized or belongs to another checkout. Review ' + config);
+  }
+  return { root: args[2], enabled: !entry.disabled, currentNode: entry.command === node };
+}
+
+function plugin() {
+  return (JSON.parse(run('agy', 'plugin', 'list', '--json')) ?? []).find(p => p.name === 'agy-core');
+}
+
+async function probe(root) {
+  const { Client } = await import('@modelcontextprotocol/client');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
+  const client = new Client({ name: 'agy-core-doctor', version: json(join(base, 'package.json')).version });
+  const transport = new StdioClientTransport({ command: node, args: [server, '--root', root], cwd: base });
+  try {
+    await client.connect(transport, { timeout: 8000 });
+    const reply = await client.callTool({ name: 'agy_health', arguments: {} }, { timeout: 8000 });
+    const health = reply.structuredContent?.data;
+    if (health?.repository?.status !== 'available' || health.stateWrites !== false) {
+      throw new Error('MCP health failed. Check that the project has a standalone Git index.');
+    }
+    console.log('agy_health OK (read-only), tracked source paths:', health.repository.trackedSourcePaths);
+  } finally { await client.close(); }
+}
+
+function install() {
+  if (existsSync(link) && !linked()) throw new Error('Another executable exists at ' + link);
+  run('agy', '--version');
+  run('npm', 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund');
+  console.log(run(node, 'scripts/plugin.mjs', 'global-install'));
+  mkdirSync(dirname(link), { recursive: true });
+  if (!linked()) symlinkSync(self, link);
+  console.log('Installed', link, '— keep this checkout. Run agy-core connect from your Git project.');
+  if (!process.env.PATH.split(':').includes(dirname(link))) console.log('Add ~/.local/bin to PATH.');
+}
+
+async function main([action, ...args]) {
+  if (!action || action === '--help') return console.log(usage);
+  if (args.length > (action === 'connect' ? 1 : 0)) throw new Error(usage);
+  if (process.platform !== 'linux' || !process.getuid() || !existsSync('/proc/self/fd') ||
+      Number(process.versions.node.split('.')[0]) < 22) throw new Error('Use non-root Linux with procfs and Node 22+.');
+  switch (action) {
+    case 'install': return install();
+    case 'update': {
+      if (run('git', 'branch', '--show-current') !== 'main' || run('git', 'status', '--porcelain')) {
+        throw new Error('Update requires a clean main checkout. Save your changes first.');
+      }
+      console.log(run('git', 'pull', '--ff-only', 'origin', 'main'));
+      console.log(run(node, self, 'install'));
+      return;
+    }
+    case 'connect': {
+      const root = realpathSync(resolve(args[0] ?? '.'));
+      const previous = binding();
+      await probe(root);
+      run('agy', 'mcp', 'add', 'agy-core', '--', node, server, '--root', root);
+      const saved = binding();
+      if (!saved?.enabled || !saved.currentNode || saved.root !== root) throw new Error('Check the active AGY profile.');
+      if (previous && previous.root !== root) console.log('Replaced user-wide binding for', previous.root);
+      console.log('Connected user-wide to', root, '— restart AGY.');
+      return;
+    }
+    case 'status':
+    case 'doctor': {
+      const native = plugin();
+      const mcp = binding();
+      console.log('Plugin:', native?.version ?? 'absent', native?.enabled ? 'enabled' : 'inactive');
+      console.log('MCP:', mcp?.root ?? 'absent', mcp?.enabled ? 'enabled' : 'inactive');
+      if (action === 'status') return;
+      if (!native?.enabled || native.version !== json(join(base, 'plugin.json')).version ||
+          !native.skills?.includes('agy-engineer')) throw new Error('Install or enable the native plugin.');
+      if (!mcp?.enabled || !mcp.currentNode) throw new Error('Run agy-core connect from the intended project.');
+      await probe(mcp.root);
+      return;
+    }
+    case 'uninstall': {
+      const mcp = binding();
+      if (mcp) run('agy', 'mcp', 'remove', 'agy-core');
+      if (plugin()) run('agy', 'plugin', 'uninstall', 'agy-core');
+      if (linked()) unlinkSync(link);
+      console.log('Removed user registrations. Checkout and project state retained.');
+      return;
+    }
+    default: throw new Error(usage);
+  }
+}
+
+main(process.argv.slice(2)).catch(error => {
+  console.error('AGY-Core:', error.message);
+  process.exitCode = 1;
+});
