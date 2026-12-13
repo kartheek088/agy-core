@@ -1,3 +1,4 @@
+import { workspaceRoot } from './workspace.mjs';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
@@ -10,12 +11,13 @@ try {
   }
 
   const { values } = parseArgs({ options: {
-    root: { type: 'string' }, 'state-dir': { type: 'string' }, 'allow-state-writes': { type: 'boolean' },
+    auto: { type: 'boolean' }, root: { type: 'string' }, 'state-dir': { type: 'string' }, 'allow-state-writes': { type: 'boolean' },
   } });
-  const approvedRoot = values.root;
+  if (values.auto && Object.keys(values).length !== 1) throw new Error('Automatic mode is read-only and takes no other flags.');
+  const approvedRoot = values.auto ? workspaceRoot() : values.root;
   const stateDir = values['state-dir'];
   const allowWrites = values['allow-state-writes'] === true;
-  if (!approvedRoot || !isAbsolute(approvedRoot) || allowWrites && !stateDir) {
+  if (!values.auto && (!approvedRoot || !isAbsolute(approvedRoot) || allowWrites && !stateDir)) {
     throw new Error('Usage: node mcp/server.mjs --root /absolute/project [--state-dir /private/state [--allow-state-writes]]');
   }
 
@@ -23,12 +25,12 @@ try {
   // snapshots it on import and gives its child processes a minimal environment.
   process.env.PATH = '/usr/bin:/bin';
   const { canonicalRoot, hasSensitiveContent, safePath, withApprovedDirectory } = await import('../scripts/repository.mjs');
-  const root = canonicalRoot(approvedRoot);
-  if (root !== approvedRoot || root === homedir() || root.split('/').length < 3 ||
-      /^(?:\/proc|\/sys|\/dev|\/etc)(?:\/|$)/.test(root) || !safePath(root.slice(1)) || hasSensitiveContent(root)) {
+  const root = approvedRoot ? canonicalRoot(approvedRoot) : null;
+  if (root && (root !== approvedRoot || root === homedir() || root.split('/').length < 3 ||
+      /^(?:\/proc|\/sys|\/dev|\/etc)(?:\/|$)/.test(root) || !safePath(root.slice(1)) || hasSensitiveContent(root))) {
     throw new Error('Supply the exact canonical path of an approved project, outside personal and system directories.');
   }
-  const identity = withApprovedDirectory(root, workspace => workspace.identity);
+  const identity = root && withApprovedDirectory(root, workspace => workspace.identity);
   if (stateDir !== undefined) {
     if (!isAbsolute(stateDir) || canonicalRoot(stateDir) !== stateDir ||
         stateDir === root || stateDir.startsWith(root + '/')) {

@@ -51,7 +51,7 @@ function wire(t, fixture, options = {}) {
     ...(options.write ? ['--allow-state-writes'] : [])];
   const child = spawn(command, args, { stdio: [childIn, childOut, childErr],
     env: { PATH: '/usr/bin:/bin', TMPDIR: fixture.temp, XDG_STATE_HOME: fixture.state },
-    cwd: fixture.temp });
+    cwd: options.cwd ?? fixture.temp });
   // Source analysis requires scratch outside the project; both paths are disposable fixtures.
   const exit = once(child, 'exit');
   for (const fd of [...keepers, childIn, childOut, childErr]) closeSync(fd);
@@ -301,4 +301,28 @@ test('map budgets cover the structured response and reject an oversized first ro
   const oversized = await client.call('map', { bytes, scope: ['lib'] });
   assert.equal(oversized.isError, true);
   assert.match(oversized.structuredContent.error.message, /output budget/);
+});
+
+test('auto MCP isolates concurrent sessions and finds parents', { timeout: 25000 }, async t => {
+  const f = fixture(t);
+  const other = join(f.temp, 'other');
+  createFixture(other, { 'other.js': 'export const different = 2;' });
+  const open = cwd => connect(t, f, { cwd, args: [entry, '--auto'] });
+  const [a, b] = await Promise.all([open(join(f.root, 'lib')), open(other)]);
+  const paths = async session => (await session.get('map')).results.map(item => item.path);
+  assert.deepEqual(await paths(b), ['other.js']);
+  assert.ok((await paths(a)).includes('app.mjs'));
+  assert.ok(!(await paths(a)).includes('other.js'));
+  assert.equal((await a.get('health')).stateWrites, false);
+});
+
+test('auto MCP idles outside Git and stops at unsupported inner worktrees', timeout, async t => {
+  const f = fixture(t);
+  const open = cwd => connect(t, f, { cwd, args: [entry, '--auto'] });
+  const idle = await open(f.temp);
+  assert.equal((await idle.get('health')).repository.status, 'inactive');
+  assert.deepEqual((await idle.client.listTools({}, timeout)).tools.map(x => x.name), ['agy_health']);
+  writeFileSync(join(f.root, 'lib/.git'), 'gitdir: elsewhere');
+  const nested = await open(join(f.root, 'lib'));
+  assert.equal((await nested.get('health')).repository.status, 'inactive');
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Detect the Git workspace per read-only MCP process, handle blank profiles, and preserve malformed configuration for repair.
+
 - Added an Antigravity CLI installer, project connection, live health check, status, update and removal commands.
 
 - Fixed batch indexing when a map shares a request with other structural operations.

@@ -76,6 +76,12 @@ export function createServer({ root, identity, allowWrites }) {
     });
   }
 
+  if (!root) {
+    tool('health', 'No supported Git workspace. Start AGY in a standalone repository.',
+      schema.empty, () => ({ version, stateWrites: false, repository: { status: 'inactive' } }));
+    return server;
+  }
+
   const repo = (run, mode = false, scope = null) => withRepository(root, run, mode, identity, scope);
   const state = (repository, run, write = false) => withState(root, repository.identity, run, !write);
   const task = (action, id, request) => runTask(root, action, id, request, identity);

@@ -12,7 +12,7 @@ Run from a trusted Git project on non-root Linux with Git, Node 22.13+, npm and 
 npx --yes git+https://github.com/kartheek088/agy-core.git install
 ```
 
-This installs the native plugin and connects the **user-wide** read-only MCP server to the current repository, replacing its previous managed project selection. Restart AGY. Check with `~/.local/bin/agy-core doctor`. Outside a standalone repository, run `~/.local/bin/agy-core connect` in your project afterward. Existing manual installations can use `agy-core update`.
+Install once, then launch `agy` in a trusted Git project or subdirectory. The user-wide read-only MCP registration uses `--auto`. Each server process resolves the nearest standalone Git checkout from its launch directory once. Concurrent sessions do not rewrite the registration. Outside Git, only idle health is exposed. Restart AGY after installing. Existing users can run `~/.local/bin/agy-core update` to migrate from a managed fixed root.
 
 The [npm installer](npm/) is a separate package. After its first public release, the equivalent command is `npx agy-core install`. Maintainers publish from a clean checkout with `npm publish ./npm --access public --tag latest` after reviewing the packed files and pinned revision. The repository root stays private on npm.
 
@@ -25,7 +25,6 @@ git clone https://github.com/kartheek088/agy-core.git "$HOME/agy-core"
 node "$HOME/agy-core/cli.mjs" install
 export PATH="$HOME/.local/bin:$PATH"
 cd /path/to/your/git-project
-agy-core connect
 agy-core doctor
 ```
 
@@ -34,13 +33,13 @@ Restart AGY and ask it to call `agy_health`. Check the tool invocation in the se
 | Command | Effect |
 | --- | --- |
 | `agy-core install` | Refreshes locked dependencies with lifecycle scripts disabled, installs the native plugin and links the CLI in ~/.local/bin. |
-| `agy-core connect [path]` | Tests read-only MCP health before replacing the single user-wide agy-core binding. Defaults to the current directory. |
+| `agy-core connect [path]` | With no argument, restores automatic discovery. An explicit path opts into a fixed, user-wide project. |
 | `agy-core status` | Shows the native plugin and configured project without starting MCP. |
 | `agy-core doctor` | Checks plugin discovery and the default profile, then starts a separate stdio client and calls agy_health. |
 | `agy-core update` | Fast-forwards a clean main checkout from origin and reruns installation. Restart AGY afterward. |
 | `agy-core uninstall` | Removes the user-wide plugin, managed MCP entry and CLI link. Keeps the checkout, dependencies and project state. |
 
-The binding remains active across projects. Run `connect` again to switch projects or after changing Node executables. For isolated workspace configuration or custom server options, use the [manual setup](mcp/INSTALL.md) instead. The CLI expects the default ~/.gemini/config/mcp_config.json profile. Install and update can access npm and Git remotes. No npm package publication is required.
+Automatic selection depends on the host passing its working directory to the MCP process. Start a new AGY session when changing projects. Hosts that launch servers elsewhere should use an explicit root. Run `connect` without a path after changing Node executables. For isolated workspace configuration or custom server options, use the [manual setup](mcp/INSTALL.md) instead. The CLI expects the default ~/.gemini/config/mcp_config.json profile. Install and update can access npm and Git remotes. No npm package publication is required.
 
 ## Table of Contents
 

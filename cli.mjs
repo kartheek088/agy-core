@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { workspaceRoot } from './mcp/workspace.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -32,29 +33,44 @@ function linked() {
 }
 
 function binding() {
-  const entry = existsSync(config) && json(config).mcpServers?.['agy-core'];
+  if (!existsSync(config)) return null;
+  const raw = readFileSync(config, 'utf8').trim();
+  if (!raw) return null;
+  let data;
+  try { data = JSON.parse(raw); }
+  catch { throw new Error('Invalid JSON in ' + config + '. Repair the file before continuing.'); }
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  if (!object(data) || ('mcpServers' in data && !object(data.mcpServers))) {
+    throw new Error('Invalid MCP configuration structure in ' + config);
+  }
+  const entry = data.mcpServers?.['agy-core'];
   if (!entry) return null;
   const args = entry.args;
-  if (!Array.isArray(args) || args.length !== 3 || args[0] !== server || args[1] !== '--root' ||
-      typeof args[2] !== 'string' || Object.keys(entry).some(k => !['command','args','disabled'].includes(k))) {
+  const auto = args?.length === 2 && args[1] === '--auto';
+  const fixed = args?.length === 3 && args[1] === '--root' && typeof args[2] === 'string';
+  if (!Array.isArray(args) || args[0] !== server || (!auto && !fixed) || Object.keys(entry).some(k => !['command','args','disabled'].includes(k))) {
     throw new Error('Existing agy-core MCP configuration is customized or belongs to another checkout. Review ' + config);
   }
-  return { root: args[2], enabled: !entry.disabled, currentNode: entry.command === node };
+  return { auto, root: args[2], enabled: !entry.disabled, currentNode: entry.command === node };
 }
 
 function plugin() {
   return (JSON.parse(run('agy', 'plugin', 'list', '--json')) ?? []).find(p => p.name === 'agy-core');
 }
 
-async function probe(root) {
+async function probe(root, auto = false) {
   const { Client } = await import('@modelcontextprotocol/client');
   const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
   const client = new Client({ name: 'agy-core-doctor', version: json(join(base, 'package.json')).version });
-  const transport = new StdioClientTransport({ command: node, args: [server, '--root', root], cwd: base });
+  const transport = new StdioClientTransport({ command: node, args: auto ? [server, '--auto'] : [server, '--root', root], cwd: auto ? process.cwd() : base });
   try {
     await client.connect(transport, { timeout: 8000 });
     const reply = await client.callTool({ name: 'agy_health', arguments: {} }, { timeout: 8000 });
     const health = reply.structuredContent?.data;
+    if (auto && !root && health?.repository?.status === 'inactive') {
+      console.log('MCP ready, idle outside a standalone Git project.');
+      return;
+    }
     if (health?.repository?.status !== 'available' || health.stateWrites !== false) {
       throw new Error('MCP health failed. Check that the project has a standalone Git index.');
     }
@@ -62,14 +78,25 @@ async function probe(root) {
   } finally { await client.close(); }
 }
 
+function enableAuto() {
+  const previous = binding();
+  if (previous && !previous.enabled) throw new Error('AGY-Core MCP is disabled. Enable it with agy mcp enable agy-core.');
+  if (!previous?.auto || !previous.currentNode) run('agy', 'mcp', 'add', 'agy-core', '--', node, server, '--auto');
+  const saved = binding();
+  if (!saved?.auto || !saved.enabled || !saved.currentNode) throw new Error('Check the active AGY profile.');
+  console.log('Automatic MCP enabled. Restart AGY in a trusted Git project.');
+}
+
 function install() {
   if (existsSync(link) && !linked()) throw new Error('Another executable exists at ' + link);
+  binding();
   run('agy', '--version');
   run('npm', 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund');
   console.log(run(node, 'scripts/plugin.mjs', 'global-install'));
   mkdirSync(dirname(link), { recursive: true });
   if (!linked()) symlinkSync(self, link);
-  console.log('Installed', link, '— keep this checkout. Run agy-core connect from your Git project.');
+  console.log('Installed', link, '— keep this checkout.');
+  enableAuto();
   if (!process.env.PATH.split(':').includes(dirname(link))) console.log('Add ~/.local/bin to PATH.');
 }
 
@@ -89,7 +116,8 @@ async function main([action, ...args]) {
       return;
     }
     case 'connect': {
-      const root = realpathSync(resolve(args[0] ?? '.'));
+      if (!args.length) return enableAuto();
+      const root = realpathSync(resolve(args[0]));
       const previous = binding();
       await probe(root);
       run('agy', 'mcp', 'add', 'agy-core', '--', node, server, '--root', root);
@@ -104,12 +132,13 @@ async function main([action, ...args]) {
       const native = plugin();
       const mcp = binding();
       console.log('Plugin:', native?.version ?? 'absent', native?.enabled ? 'enabled' : 'inactive');
-      console.log('MCP:', mcp?.root ?? 'absent', mcp?.enabled ? 'enabled' : 'inactive');
+      const root = mcp?.auto ? workspaceRoot() : mcp?.root;
+      console.log('MCP:', mcp?.auto ? 'automatic' : 'fixed', root ?? (mcp ? 'idle' : 'absent'), mcp?.enabled ? 'enabled' : 'inactive');
       if (action === 'status') return;
       if (!native?.enabled || native.version !== json(join(base, 'plugin.json')).version ||
           !native.skills?.includes('agy-engineer')) throw new Error('Install or enable the native plugin.');
       if (!mcp?.enabled || !mcp.currentNode) throw new Error('Run agy-core connect from the intended project.');
-      await probe(mcp.root);
+      await probe(root, mcp.auto);
       return;
     }
     case 'uninstall': {

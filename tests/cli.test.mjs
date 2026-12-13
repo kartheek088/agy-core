@@ -59,3 +59,26 @@ test('CLI validates a project before switching and checks live MCP health', t =>
   assert.match(ok('status'), /Plugin: absent/);
   assert.ok(!existsSync(config) || !JSON.parse(readFileSync(config)).mcpServers?.['agy-core']);
 });
+
+test('empty config enables automatic mode, malformed JSON stays untouched', t => {
+  const { home, env, config, run } = profile(t);
+  if (spawnSync('agy', ['--version'], { env, cwd: home }).status !== 0) return t.skip('AGY unavailable');
+  mkdirSync(join(home, '.gemini/config'), { recursive: true });
+  for (const blank of ['', '  \n']) {
+    writeFileSync(config, blank);
+    const result = run('connect');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(readFileSync(config)).mcpServers['agy-core'].args[1], '--auto');
+  }
+  const saved = JSON.parse(readFileSync(config));
+  saved.mcpServers.other = { command: 'other', args: ['one'], disabled: true };
+  saved.mcpServers['agy-core'].args.splice(1, 1, '--root', home);
+  writeFileSync(config, JSON.stringify(saved));
+  assert.equal(run('connect').status, 0);
+  const updated = JSON.parse(readFileSync(config)).mcpServers;
+  assert.equal(updated['agy-core'].args[1], '--auto');
+  assert.equal(updated.other.command, 'other');
+  writeFileSync(config, '{"mcpServers":');
+  assert.match(run('connect').stderr, /Invalid JSON/);
+  assert.equal(readFileSync(config, 'utf8'), '{"mcpServers":');
+});
