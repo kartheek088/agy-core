@@ -4,6 +4,18 @@
 
 It gives AI coding agents bounded, descriptor-pinned codebase retrieval, static dependency graphs, centrality-ranked repo maps, workflow routing, revisioned task checkpoints, and evidence-backed quality gates—without sending telemetry, opening network listeners, or executing untrusted repository code.
 
+## One-command installer
+
+Run from a trusted Git project on non-root Linux with Git, Node 22.13+, npm and Antigravity CLI available:
+
+```sh
+npx --yes git+https://github.com/kartheek088/agy-core.git install
+```
+
+This installs the native plugin and connects the **user-wide** read-only MCP server to the current repository, replacing its previous managed project selection. Restart AGY. Check with `~/.local/bin/agy-core doctor`. Outside a standalone repository, run `~/.local/bin/agy-core connect` in your project afterward. Existing manual installations can use `agy-core update`.
+
+The [npm installer](npm/) is a separate package. After its first public release, the equivalent command is `npx agy-core install`. Maintainers publish from a clean checkout with `npm publish ./npm --access public --tag latest` after reviewing the packed files and pinned revision. The repository root stays private on npm.
+
 ## Quick start for Antigravity CLI
 
 Use a non-root Linux account with Node 22.13+, npm, Git and AGY on PATH. Keep the trusted checkout in place. If you already cloned AGY-Core, run the install command from that checkout.

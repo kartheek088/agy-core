@@ -18,5 +18,8 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0"
+  },
+  "bin": {
+    "agy-core": "npm/install.mjs"
   }
 }
