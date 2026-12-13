@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 
 const url = 'https://github.com/kartheek088/agy-core.git';
-const release = '6e26bdd6648f7da4f6b08b62af99811e27517d80';
+const release = '331f81d7cda99255418fc52c6e602b3e852bf4e7';
 const home = homedir();
 const checkout = join(home, '.local/share/agy-core');
 const link = join(home, '.local/bin/agy-core');
@@ -72,14 +72,8 @@ function main() {
   for (const tool of ['git', 'npm', 'agy']) run(home, tool, ['--version'], true);
   prepare();
   run(checkout, process.execPath, [cli, 'install']);
-  const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: project, env, encoding: 'utf8' });
-  if (root.status === 0 && root.stdout.trim() && lstatSync(join(root.stdout.trim(), '.git')).isDirectory()) {
-    run(checkout, process.execPath, [cli, 'connect', realpathSync(root.stdout.trim())]);
-    run(checkout, process.execPath, [cli, 'doctor']);
-    console.log('Verified. Restart Antigravity to load AGY-Core.');
-  } else {
-    console.log('No standalone repository here. To enable MCP, run ~/.local/bin/agy-core connect in a Git project.');
-  }
+  run(project, process.execPath, [cli, 'doctor']);
+  console.log('Verified. Restart Antigravity in a trusted Git project.');
 }
 
 try { main(); } catch (error) {
