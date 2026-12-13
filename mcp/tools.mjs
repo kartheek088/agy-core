@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { executeBatch } from '../scripts/batch.mjs';
 import { buildIndex, words } from '../scripts/index.mjs';
-import { context, fileLookup, parseArgs, repoMap } from '../scripts/intelligence.mjs';
+import { context, fileLookup, fitReport, parseArgs, repoMap } from '../scripts/intelligence.mjs';
 import { memoryCommand } from '../scripts/memory.mjs';
 import { runQuality } from '../scripts/quality.mjs';
 import { freshInventoryBudget, omitted, storageUnavailable, withApprovedDirectory, withRepository } from '../scripts/repository.mjs';
@@ -112,12 +112,8 @@ export function createServer({ root, identity, allowWrites }) {
           data = run(null);
         }
       }
-      if (operation === 'map' && input.bytes) {
-        while (data.results.length > 1 && Buffer.byteLength(JSON.stringify({ ...data, incomplete: [...omitted] })) > input.bytes) {
-          const dropped = data.results.pop();
-          data.nextOffset = dropped.candidateOffset;
-          omitted.add('output byte limit');
-        }
+      if (operation === 'map') {
+        return fitReport(data, input.bytes ?? maxOutput, page => JSON.stringify({ ok: true, data: page }));
       }
       return { ...data, incomplete: [...omitted] };
     }, false, scope ?? null);

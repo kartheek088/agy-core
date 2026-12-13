@@ -301,7 +301,7 @@ export async function executeBatch(request, signal, identity) {
         try {
           indexed = withinBudget(Math.min(3200, budget()), () => buildIndex(repo, state, {
             readOnly: true, priorities: [...new Set(structural.flatMap(({ options: { flags } }) =>
-              words(flags.symbol ?? flags.query ?? flags.file)))].slice(0, 24),
+              words(flags.symbol ?? flags.query ?? flags.file ?? '')))].slice(0, 24),
           }));
           edges = graph(indexed.entries, loadAliases(repo, indexed.entries));
           indexed.reuseExcerpts = true;

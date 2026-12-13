@@ -494,12 +494,13 @@ test('graph resolves tsconfig paths and package.json subpath imports', t => {
     'tsconfig.json': '// JSONC comment\n{\n  "compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@/*": ["./src/*"], },\n  },\n}\n',
     'package.json': '{"name":"alias-fixture","imports":{"#utils/*":"./src/utils/*.mjs"}}\n',
     'src/auth.ts': 'export function verifyToken() { return true; }\n',
-    'src/utils/format.mjs': 'export function fmt(x: string) { return x; }\n',
+    'src/utils/format.mjs': 'export function fmt(x) { return x; }\n',
     'src/app.ts': "import { verifyToken } from '@/auth';\nimport { fmt } from '#utils/format';\nexport const ok = verifyToken() && fmt('a');\n",
   });
-  const traced = f.json(['trace', '--symbol', 'verifyToken', '--read-only']);
+  const traced = f.json(['trace', '--symbol', 'verifyToken', '--depth', '1']);
   assert.deepEqual(traced.results.map(row => row.path).sort(), ['src/app.ts', 'src/auth.ts']);
   const impacted = f.json(['impact', '--file', 'src/utils/format.mjs', '--read-only']);
+  assert.equal(impacted.cache.hits, 5);
   assert.ok(impacted.results.some(row => row.path === 'src/app.ts'));
 });
 
@@ -515,7 +516,8 @@ test('monorepo scope filters inventory before file limits and preserves existing
   const scoped = f.json(['trace', '--symbol', 'targetFn', '--scope', 'packages/z']);
   assert.deepEqual(scoped.results.map(row => row.path).sort(), ['packages/z/caller.mjs', 'packages/z/target.mjs']);
   assert.ok(scoped.incomplete.some(note => note.includes('scoped inventory')));
-  const cachedA = f.json(['lookup', '--query', 'a000', '--scope', 'packages/a', '--read-only']);
+  const cachedA = f.json(['lookup', '--query', 'a0', '--scope', 'packages/a', '--read-only']);
+  assert.ok(cachedA.cache.hits > 0);
   assert.ok(cachedA.results.some(row => row.path === 'packages/a/file-000.mjs'));
 });
 
@@ -530,4 +532,24 @@ test('map ranks central dependency hubs above leaf tests within byte budgets', t
   assert.equal(mapped.operation, 'map');
   assert.equal(mapped.results[0].path, 'src/core.mjs');
   assert.equal(mapped.results.at(-1).path, 'tests/core.test.mjs');
+});
+
+test('map pagination preserves every candidate under a small byte budget', t => {
+  const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) =>
+    ['src/module' + i + '.mjs', 'export function example' + i + '() {}']));
+  const f = setup(t, files);
+  const expected = f.json(['map', '--read-only']).results.map(row => row.path);
+  const paths = [];
+  let offset = 0;
+  do {
+    const page = f.run(['map', '--read-only', '--bytes', '2000', '--offset', String(offset)]);
+    assert.equal(page.status, 0, page.stderr);
+    assert.ok(Buffer.byteLength(page.stdout) <= 2000);
+    const { results, nextOffset } = JSON.parse(page.stdout);
+    paths.push(...results.map(row => row.path));
+    assert.ok(nextOffset === null || nextOffset > offset);
+    if (!offset) assert.ok(nextOffset > 0);
+    offset = nextOffset;
+  } while (offset !== null);
+  assert.deepEqual(paths, expected);
 });

@@ -6,8 +6,8 @@ import {
 } from './repository.mjs';
 import { digest } from './state.mjs';
 
-// Invalidate summaries created before the revised credential filters.
-const version = 2;
+// Invalidate summaries created before package subpath imports were retained.
+const version = 3;
 const bloomSize = 512;
 const js = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 const python = /\.py$/i;
@@ -47,10 +47,12 @@ export function keywordCounter(terms) {
   };
 }
 
-function validRow(row) {
+function validRow(row, group) {
   return Array.isArray(row) && (row.length === 5 || row.length === 6) &&
     typeof row[0] === 'string' && /^[a-z-]{2,20}$/i.test(row[0]) &&
-    typeof row[1] === 'string' && row[1].length <= 160 && /^(?:node:)?[\w$./@-]+$/.test(row[1]) &&
+    typeof row[1] === 'string' && row[1].length <= 160 &&
+    (/^(?:node:)?[\w$./@-]+$/.test(row[1]) ||
+      (group === 'imports' && /^#[\w$@-][\w$./@-]*$/.test(row[1]))) &&
     row.slice(2, 5).every(n => Number.isInteger(n) && n > 0 && n <= MAX_FILE + 1) &&
     row[2] <= row[3] &&
     (row.length === 5 || typeof row[5] === 'string' && /^[\w$]{1,160}$/.test(row[5]));
@@ -64,7 +66,7 @@ function validateEntry(entry) {
     entry.keywords.length === 684 && /^[A-Za-z0-9+/]+=$/.test(entry.keywords) &&
     ['ast', 'lexical', 'fallback'].includes(entry.analysis) &&
     groups.every((key, index) => Array.isArray(entry[key]) &&
-      entry[key].length <= limits[index] && entry[key].every(validRow));
+      entry[key].length <= limits[index] && entry[key].every(row => validRow(row, key)));
 }
 
 function snapshot(state) {
@@ -112,14 +114,14 @@ function parseBatch(kind, files, scratch) {
       for (const key of groups) {
         const seen = new Set();
         entry[key] = data[key].filter(row => {
-          if (!validRow(row) || hasSensitiveContent(row[1]) || hasSensitiveContent(row[5] ?? '')) {
+          if (!validRow(row, key) || hasSensitiveContent(row[1]) || hasSensitiveContent(row[5] ?? '')) {
             entry.truncated = true;
             omitted.add('structural values excluded by safety or format limits');
             return false;
           }
-          const key = JSON.stringify(row);
-          if (seen.has(key)) return false;
-          seen.add(key);
+          const signature = JSON.stringify(row);
+          if (seen.has(signature)) return false;
+          seen.add(signature);
           return true;
         });
       }

@@ -324,9 +324,9 @@ export function repoMap(repo, options, indexed, edges = graph(indexed.entries, l
   };
 }
 
-function write(report, bytes) {
-  const render = () => JSON.stringify({ ...report, incomplete: [...omitted] }) + '\n';
-  while (Buffer.byteLength(render()) > bytes) {
+export function fitReport(report, bytes, render) {
+  const page = () => ({ ...report, incomplete: [...omitted] });
+  while (Buffer.byteLength(render(page())) > bytes) {
     const rows = report.results ?? report.records;
     if (report.selection === 'file' && rows[0].excerpts.length > 1) {
       rows[0].excerpts.pop();
@@ -339,7 +339,12 @@ function write(report, bytes) {
     else throw new Error('Result does not fit the output budget; use a larger --bytes.');
     omitted.add('output byte limit');
   }
-  writeFileSync(1, render());
+  return page();
+}
+
+function write(report, bytes) {
+  const render = page => JSON.stringify(page) + '\n';
+  writeFileSync(1, render(fitReport(report, bytes, render)));
 }
 
 export function advanced(args) {

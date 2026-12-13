@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed batch indexing when a map shares a request with other structural operations.
+- Retained package subpath imports in dependency graphs. The next index build refreshes older cache entries.
+- Shared byte budgeting across CLI and MCP maps, including pagination and oversized single results.
+- Corrected the scoped cache fixture and checked cache reuse across scopes.
+
 ## 0.10.0-mcp.preview.2
 
 - Packaged the reviewed v0.5.1 plugin bundle as a checksum-pinned benchmark fixture so the existing regression runs from a clean clone.

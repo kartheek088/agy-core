@@ -279,3 +279,26 @@ test('documented Antigravity, Claude Code and Codex launch examples connect via 
     assert.equal((await client.get('health')).repository.status, 'available');
   }
 });
+
+test('map and lookup share a batch index without a map query', timeout, async t => {
+  const client = await connect(t, fixture(t));
+  const batch = await client.get('batch', { operations: [
+    { op: 'map', focus: ['lib/items.mjs'] }, { op: 'lookup', query: 'countItems' },
+  ] });
+  assert.deepEqual(batch.operations.map(row => row.status), ['complete', 'complete']);
+  assert.equal(batch.operations[0].data.results[0].path, 'lib/items.mjs');
+});
+
+test('map budgets cover the structured response and reject an oversized first row', timeout, async t => {
+  const f = fixture(t);
+  const client = await connect(t, f);
+  const bytes = 2000;
+  const response = await client.call('map', { bytes });
+  assert.equal(response.structuredContent.ok, true);
+  assert.ok(Buffer.byteLength(response.content[0].text) <= bytes);
+  writeFileSync(join(f.root, 'lib/items.mjs'), Array.from({ length: 12 }, (_, i) =>
+    'export function fn' + i + 'x'.repeat(130) + '() {}').join('\n'));
+  const oversized = await client.call('map', { bytes, scope: ['lib'] });
+  assert.equal(oversized.isError, true);
+  assert.match(oversized.structuredContent.error.message, /output budget/);
+});
