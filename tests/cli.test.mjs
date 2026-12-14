@@ -82,3 +82,23 @@ test('empty config enables automatic mode, malformed JSON stays untouched', t =>
   assert.match(run('connect').stderr, /Invalid JSON/);
   assert.equal(readFileSync(config, 'utf8'), '{"mcpServers":');
 });
+
+test('one global registration serves successive projects without local setup', t => {
+  const {home, env, config, run} = profile(t);
+  if (spawnSync('agy', ['--version'], { env, cwd: home }).status !== 0) return t.skip('AGY unavailable');
+  const native = fileURLToPath(new URL('../scripts/plugin.mjs', import.meta.url));
+  const install = spawnSync(process.execPath, [native,'global-install'], { env, cwd: home, encoding:'utf8' });
+  assert.equal(install.status,0,install.stderr);
+  assert.equal(run('connect').status,0);
+  const saved=readFileSync(config,'utf8');
+  for (const file of ['main.go','App.java','order.py']) {
+    const project=join(home,'repo '+file);
+    createFixture(project,{['src/'+file]:'// Example'});
+    const report=spawnSync(process.execPath,[cli,'doctor'],{env,cwd:join(project,'src'),encoding:'utf8'});
+    assert.equal(report.status,0,report.stderr);
+    assert.ok(report.stdout.includes(project));
+    assert.match(report.stdout,/agy_health OK/);
+    assert.equal(readFileSync(config,'utf8'),saved);
+    assert.equal(existsSync(join(project,'.agents')),false);
+  }
+});

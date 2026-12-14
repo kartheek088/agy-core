@@ -74,6 +74,10 @@ async function probe(root, auto = false) {
     if (health?.repository?.status !== 'available' || health.stateWrites !== false) {
       throw new Error('MCP health failed. Check that the project has a standalone Git index.');
     }
+    if (auto) {
+      const { tools } = await client.listTools();
+      if (!tools.some(t => t.name === 'agy_investigate')) throw new Error('Missing investigation tool.');
+    }
     console.log('agy_health OK (read-only), tracked source paths:', health.repository.trackedSourcePaths);
   } finally { await client.close(); }
 }
@@ -97,6 +101,7 @@ function install() {
   if (!linked()) symlinkSync(self, link);
   console.log('Installed', link, '— keep this checkout.');
   enableAuto();
+  console.log(run(node, self, 'doctor'));
   if (!process.env.PATH.split(':').includes(dirname(link))) console.log('Add ~/.local/bin to PATH.');
 }
 
@@ -136,7 +141,7 @@ async function main([action, ...args]) {
       console.log('MCP:', mcp?.auto ? 'automatic' : 'fixed', root ?? (mcp ? 'idle' : 'absent'), mcp?.enabled ? 'enabled' : 'inactive');
       if (action === 'status') return;
       if (!native?.enabled || native.version !== json(join(base, 'plugin.json')).version ||
-          !native.skills?.includes('agy-engineer')) throw new Error('Install or enable the native plugin.');
+          !native.skills?.includes('agy-engineer') || !native.rules?.includes('AGENTS.md')) throw new Error('Install or enable the native plugin.');
       if (!mcp?.enabled || !mcp.currentNode) throw new Error('Run agy-core connect from the intended project.');
       await probe(root, mcp.auto);
       return;

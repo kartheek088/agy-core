@@ -377,3 +377,33 @@ test('batch preserves dense source, reports EOF as complete and pages longer rea
   assert.equal(long.operations[0].status, 'partial');
   assert.equal(long.operations[0].data.nextLine, long.excerpts[0].end + 1);
 });
+
+for (const [file, body, task, evidence] of [
+  ['orders.py', 'def checkout(order):\n    amount = invoice_total(order)\n    return amount', 'checkout invoice_total', 'invoice_total'],
+  ['orders.js', 'export function checkout(order) {\n  const amount = invoiceTotal(order);\n  return amount;\n}', 'checkout invoiceTotal', 'invoiceTotal'],
+  ['orders.sql', 'create function checkout() returns integer as $$\nbegin\n\n  return invoice_total();\nend $$ language plpgsql;', 'checkout invoice_total', 'invoice_total']
+]) test('automatic evidence in ' + file + ' covers nested hits only once', timeout, async t => {
+  const f = fixture(t);
+  const root = join(f.temp, 'shop');
+  createFixture(root, { ['src/'+file]:body });
+  const client = await connect(t, f, { cwd:join(root,'src'), args:[entry,'--auto'] });
+  const result = await client.get('investigate',{task:task+' absent_symbol'});
+  assert.equal(result.results.length,1);
+  assert.ok(result.results[0].text.includes(evidence));
+  assert.ok(result.results[0].text.includes('return'));
+  assert.deepEqual(result.unmatched,['absent_symbol']);
+  assert.deepEqual(result.unreturned,[]);
+});
+
+test('budget omissions differ from unmatched terms',timeout,async t=>{
+  const f=fixture(t);
+  const root=join(f.temp,'many');
+  createFixture(root,Object.fromEntries(Array.from({length:8},(_,i)=>['src/'+i+'.js',
+    'const checkoutExtra = 2;\ncheckout'+i+'("'+ 'x'.repeat(510)+'");'])));
+  const client=await connect(t,f,{cwd:root,args:[entry,'--auto']});
+  const result=await client.get('investigate',{task:'checkout0 checkout1 checkout2 checkout3 checkout4 checkout5 checkout6 checkout7',bytes:2000});
+  assert.equal(result.unmatched.length,0);
+  assert.equal(result.unreturned.length+result.results.length,8);
+  assert.ok(result.unreturned.length>0);
+  assert.ok(Buffer.byteLength(JSON.stringify({ok:true,data:result}))<=2000);
+});

@@ -8,11 +8,12 @@ const size = data => Buffer.byteLength(JSON.stringify({ ok: true, data }));
 
 // Keep one ranked source window per matching region. Each term gets a turn
 // before extra matches can consume the response budget.
-export function investigate(repo, indexed, { task, bytes = 8000, known = [] }) {
+export function investigate(repo, indexed, { task, bytes, known = [] }) {
   const all = [...new Set(words(task))].filter(word => !stop.has(word));
   if (!all.length) throw new Error('Provide specific identifiers or feature keywords.');
   const terms = all.slice(0, 10);
   if (terms.length < all.length) omitted.add('query term limit');
+  bytes ??= terms.length <= 2 ? 4000 : 8000;
   const groups = terms.map(() => []);
   const seen = new Set(known);
   let remaining = MAX_SOURCE;
@@ -36,14 +37,31 @@ export function investigate(repo, indexed, { task, bytes = 8000, known = [] }) {
         best[j] = { i, hit, score };
       }
     }
+    const windows = [];
     for (const [j, match] of best.entries()) {
       if (!match) continue;
       const { i, hit, score } = match;
       const def = entry.definitions.find(row => row[2] === i + 1 && row[1].toLowerCase() === terms[j]);
       let end = i + 1;
-      if (def && def[3] <= i + 16) end = Math.min(lines.length, def[3]);
-      else if (/^create (?:or replace )?function /i.test(lines[i])) {
-        while (end < Math.min(lines.length, i + 16) && lines[end].trim() && !lines[end-1].includes('$$;')) end++;
+      const js = /\.[cm]?[jt]sx?$/.test(path) &&
+        /^(?:\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+[\w$]+.*\{\s*$/.test(lines[i]);
+      if (js) {
+        const indent = lines[i].match(/^\s*/)[0];
+        for (let k=i+1; k<Math.min(lines.length,i+16); k++) {
+          if (lines[k].startsWith(indent+'}') && /^\};?\s*$/.test(lines[k].slice(indent.length))) {
+            end=k+1;
+            break;
+          }
+          if (lines[k].trim() && !/^\s/.test(lines[k].slice(indent.length))) break;
+        }
+        if (end===i+1) omitted.add('JS boundary uncertain');
+      } else if (def && def[3] <= i + 16) end = Math.min(lines.length, def[3]);
+      else if (/^\s*create (?:or replace )?function /i.test(lines[i])) {
+        const limit = Math.min(lines.length, i + 16);
+        const closed = () => lines.slice(i,end).join('\n').split('$$').length >= 3;
+        while (end < limit && !closed() &&
+          !/^\s*(create|drop|alter|grant|revoke)\s/i.test(lines[end])) end++;
+        if (!closed()) omitted.add('SQL boundary uncertain');
       }
       let text = lines.slice(i, end).join('\n');
       if (text.length > 1200) { end = i + 1; text = lines[i]; omitted.add('long block shortened'); }
@@ -53,11 +71,22 @@ export function investigate(repo, indexed, { task, bytes = 8000, known = [] }) {
         omitted.add('long line shortened');
       }
       const id = createHash('sha256').update(JSON.stringify([path, entry.hash, i, end, start])).digest('hex').slice(0, 16);
-      groups[j].push({ score, row: { id, path, line: i + 1, end, ...(start ? { column: start + 1 } : {}), text } });
+      windows.push({ j, score, row: { id, path, line: i + 1, end, ...(start ? { column: start + 1 } : {}), text } });
+    }
+    // Route contained hits to the same complete window even if the inner
+    // identifier was requested first. Never merge across files or revisions.
+    for (const {j, score, row} of windows) {
+      let outer = row;
+      for (const candidate of windows) {
+        const block = candidate.row;
+        if (block.end > block.line && block.line <= outer.line && block.end >= outer.end) outer = block;
+      }
+      groups[j].push({score, row:outer});
     }
   }
   for (const group of groups) group.sort((a,b) => b.score - a.score);
-  const data = { indexedFiles: indexed.entries.size, cacheHits: indexed.info.hits, results: [], incomplete: [] };
+  const data = { indexedFiles: indexed.entries.size, cacheHits: indexed.info.hits, results: [], incomplete: [],
+    unmatched: terms.filter((_, j) => !groups[j].length), unreturned: [] };
   const sent = new Set();
   const rows = [];
   for (let n = 0; n < Math.max(...groups.map(g => g.length)); n++) {
@@ -73,11 +102,16 @@ export function investigate(repo, indexed, { task, bytes = 8000, known = [] }) {
     data.results.push(seen.has(row.id) ? { ...ref, reused: true } : row);
     if (size(data) > bytes) { data.results.pop(); omitted.add('output byte limit'); }
   }
-  data.incomplete = [...omitted];
+  function coverage() {
+    const returned = new Set(data.results.map(r => r.id));
+    data.unreturned = terms.filter((_, j) => groups[j].length && !groups[j].some(x => returned.has(x.row.id)));
+    data.incomplete = [...omitted];
+  }
+  coverage();
   while (size(data) > bytes && data.results.length) {
     data.results.pop();
     omitted.add('output byte limit');
-    data.incomplete = [...omitted];
+    coverage();
   }
   if (size(data) > bytes) throw new Error('Increase the investigation byte budget.');
   return data;
