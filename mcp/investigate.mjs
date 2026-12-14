@@ -1,0 +1,84 @@
+import { createHash } from 'node:crypto';
+import { budget, omitted, MAX_SOURCE } from '../scripts/repository.mjs';
+import { excerpt } from '../scripts/intelligence.mjs';
+import { words } from '../scripts/index.mjs';
+
+const stop = new Set('the and for with how does what where find explain investigate work across this repository'.split(' '));
+const size = data => Buffer.byteLength(JSON.stringify({ ok: true, data }));
+
+// Keep one ranked source window per matching region. Each term gets a turn
+// before extra matches can consume the response budget.
+export function investigate(repo, indexed, { task, bytes = 8000, known = [] }) {
+  const all = [...new Set(words(task))].filter(word => !stop.has(word));
+  if (!all.length) throw new Error('Provide specific identifiers or feature keywords.');
+  const terms = all.slice(0, 10);
+  if (terms.length < all.length) omitted.add('query term limit');
+  const groups = terms.map(() => []);
+  const seen = new Set(known);
+  let remaining = MAX_SOURCE;
+  for (const [path, entry] of indexed.entries) {
+    if (!budget()) { omitted.add('retrieval time limit'); break; }
+    if (/(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)) continue;
+    const lines = excerpt(repo, path, entry, indexed);
+    if (!lines) continue;
+    remaining -= Buffer.byteLength(lines.join('\n'));
+    if (remaining < 0) { omitted.add('investigation source limit'); break; }
+    const best = terms.map(() => null);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].toLowerCase();
+      for (const [j, term] of terms.entries()) {
+        const hit = line.indexOf(term);
+        if (hit < 0) continue;
+        const exact = !/[\w$]/.test(line[hit - 1] ?? '') && !/[\w$]/.test(line[hit + term.length] ?? '');
+        const score = 4 * Number(exact) + 2 * Number(/\b(function|class|def|const)\b/.test(line)) +
+          Number(!path.endsWith('.md'));
+        if (best[j] && best[j].score >= score) continue;
+        best[j] = { i, hit, score };
+      }
+    }
+    for (const [j, match] of best.entries()) {
+      if (!match) continue;
+      const { i, hit, score } = match;
+      const def = entry.definitions.find(row => row[2] === i + 1 && row[1].toLowerCase() === terms[j]);
+      let end = i + 1;
+      if (def && def[3] <= i + 16) end = Math.min(lines.length, def[3]);
+      else if (/^create (?:or replace )?function /i.test(lines[i])) {
+        while (end < Math.min(lines.length, i + 16) && lines[end].trim() && !lines[end-1].includes('$$;')) end++;
+      }
+      let text = lines.slice(i, end).join('\n');
+      if (text.length > 1200) { end = i + 1; text = lines[i]; omitted.add('long block shortened'); }
+      const start = text.length > 600 && end === i + 1 ? Math.max(0, hit - 160) : 0;
+      if (end === i + 1 && text.length > 600) {
+        text = text.slice(start, start + 600);
+        omitted.add('long line shortened');
+      }
+      const id = createHash('sha256').update(JSON.stringify([path, entry.hash, i, end, start])).digest('hex').slice(0, 16);
+      groups[j].push({ score, row: { id, path, line: i + 1, end, ...(start ? { column: start + 1 } : {}), text } });
+    }
+  }
+  for (const group of groups) group.sort((a,b) => b.score - a.score);
+  const data = { indexedFiles: indexed.entries.size, cacheHits: indexed.info.hits, results: [], incomplete: [] };
+  const sent = new Set();
+  const rows = [];
+  for (let n = 0; n < Math.max(...groups.map(g => g.length)); n++) {
+    for (const group of groups) {
+      const row = group[n]?.row;
+      if (!row || sent.has(row.id)) continue;
+      sent.add(row.id);
+      rows.push(row);
+    }
+  }
+  for (const row of rows) {
+    const { text, ...ref } = row;
+    data.results.push(seen.has(row.id) ? { ...ref, reused: true } : row);
+    if (size(data) > bytes) { data.results.pop(); omitted.add('output byte limit'); }
+  }
+  data.incomplete = [...omitted];
+  while (size(data) > bytes && data.results.length) {
+    data.results.pop();
+    omitted.add('output byte limit');
+    data.incomplete = [...omitted];
+  }
+  if (size(data) > bytes) throw new Error('Increase the investigation byte budget.');
+  return data;
+}

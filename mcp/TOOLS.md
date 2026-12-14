@@ -4,6 +4,7 @@ Each process binds to the single project selected at launch. Tool arguments are 
 
 | Read-only tool | Main inputs and result |
 | --- | --- |
+| `agy_investigate` | Up to ten search terms in `task`, optional `scope`, `bytes` (2000–16000, default 8000), `known` (up to 64 previously supplied IDs). Returns representative matching windows, one best match per term per file, skipping npm/yarn/pnpm lockfiles. Omit known IDs for full text. |
 | `agy_context` | `query`, optional `file`, `scope`, `depth`, `expand`, `memory`, `limit`, `offset`. Ranks tracked source and returns excerpts and pagination. File-scoped lookups use lexical evidence and their own offset. |
 | `agy_map` | Optional `scope`, `focus`, `limit`, `offset`, `bytes`. Ranks key modules, exports and routes by dependency centrality. Optional `bytes` (2,000–24,000) limits the serialized structured response. Continue with `nextOffset`. If one result cannot fit, increase the budget. |
 | `agy_trace` | `symbol`, optional `scope`, `depth`, `expand`, `limit`, `offset`. Returns an exact symbol's definitions, references, static dependencies and candidate tests. |
@@ -43,3 +44,5 @@ For example, the following batch reuses a graph and compares the current worktre
 ```
 
 Limits include 16,000 bytes of validated arguments, a 64 KiB stdio input buffer, 32,000 bytes of structured result, a five-second cooperative engine budget, one active call per process, four parallel reads inside a batch, 96 KiB per source file and 4 MiB per artifact. Batch result budgets range from 3,000 to 24,000 bytes. Structural pages use at most 32 results, graph depth at most five and memory pages at most eight. Narrow a query or split large audit input when a limit is reached. Repository tests, linting, browser execution and native subagent invocation are outside the MCP tool surface.
+
+A read-only server revalidates tracked paths, fingerprints and Git object IDs per call. It retains up to 300 summaries (4 MiB serialized) for the last index in process memory. It never persists this cache. Single-identifier agy_context calls default to depth zero. Request an explicit depth or expand for related files. Use agy_trace for dependency chains.

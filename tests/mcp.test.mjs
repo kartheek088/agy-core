@@ -89,7 +89,7 @@ test('MCP legacy initialization and strict read-only tool discovery', timeout, a
   assert.equal(client.client.getServerVersion().name, 'agy-core');
   const { tools } = await client.client.listTools({}, timeout);
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
-    'artifacts', 'audit', 'batch', 'completion', 'context', 'health', 'impact', 'map', 'memory',
+    'artifacts', 'audit', 'batch', 'completion', 'context', 'health', 'impact', 'investigate', 'map', 'memory',
     'permissions', 'quality', 'recovery', 'review', 'route', 'task', 'trace',
   ].map(name => 'agy_' + name));
   assert.ok(tools.every(tool => tool.annotations.readOnlyHint && tool.inputSchema.type === 'object'));
@@ -325,4 +325,55 @@ test('auto MCP idles outside Git and stops at unsupported inner worktrees', time
   writeFileSync(join(f.root, 'lib/.git'), 'gitdir: elsewhere');
   const nested = await open(join(f.root, 'lib'));
   assert.equal((await nested.get('health')).repository.status, 'inactive');
+});
+
+test('session summaries invalidate edits and investigation IDs only reuse unchanged evidence', timeout, async t => {
+  const f = fixture(t);
+  const client = await connect(t, f);
+  const input = { task: 'countItems', bytes: 2000 };
+  const first = await client.get('investigate', input);
+  assert.equal(first.cacheHits, 0);
+  assert.ok(first.results.some(row => row.text.includes('return 3')));
+  const known = first.results.map(row => row.id);
+  const second = await client.get('investigate', { ...input, known });
+  assert.ok(second.cacheHits > 0);
+  assert.deepEqual(second.results.map(row => row.id), known);
+  assert.ok(second.results.every(row => row.reused && !row.text));
+  writeFileSync(join(f.root, 'lib/items.mjs'), 'export function countItems() { return 7; }\n');
+  const changed = await client.get('investigate', { ...input, known });
+  assert.ok(changed.results.some(row => row.text?.includes('return 7')));
+  assert.ok(!changed.results.some(row => row.text?.includes('return 3')));
+  const batch = await client.get('batch', { operations: [{ op: 'map' }] });
+  assert.ok(batch.preparation.cacheHits > 0);
+  unlinkSync(join(f.root, 'lib/items.mjs'));
+  const after = await client.get('investigate', input);
+  assert.ok(!after.results.some(row => row.path === 'lib/items.mjs'));
+  assert.equal(existsSync(join(f.state, 'agy-core')), false);
+});
+
+test('investigation enforces scope, byte budgets and deduplicates repeated terms', timeout, async t => {
+  const f = fixture(t);
+  const client = await connect(t, f);
+  const request = { task: 'countItems countItems', scope: ['lib'], bytes: 2000 };
+  const data = await client.get('investigate', request);
+  assert.deepEqual(data.results.map(row => row.path), ['lib/items.mjs']);
+  assert.ok(Buffer.byteLength(JSON.stringify({ ok: true, data })) <= request.bytes);
+  const repeated = await client.get('investigate', request);
+  assert.equal(repeated.results[0].text, data.results[0].text);
+});
+
+test('batch preserves dense source, reports EOF as complete and pages longer reads', timeout, async t => {
+  const f = fixture(t);
+  const client = await connect(t, f);
+  const file = 'notes.md';
+  const line = 'dense content '.repeat(35) + 'end';
+  writeFileSync(join(f.root, file), line);
+  const input = { operations: [{ op: 'read', file, start: 1, end: 200 }] };
+  const short = await client.get('batch', input);
+  assert.equal(short.operations[0].status, 'complete');
+  assert.equal(short.excerpts[0].text, line);
+  writeFileSync(join(f.root, file), Array(100).fill(line).join('\n'));
+  const long = await client.get('batch', input);
+  assert.equal(long.operations[0].status, 'partial');
+  assert.equal(long.operations[0].data.nextLine, long.excerpts[0].end + 1);
 });

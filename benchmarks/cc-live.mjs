@@ -1,0 +1,89 @@
+// Opt-in paired diagnostic. Only the pinned public source snapshot is materialized.
+// Never run model-generated code. Report metrics, not transcripts or credentials.
+import { spawnSync, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const commit = 'c436759ecab42225c8151174403f5cbe2a123092';
+const model = 'gemini-4-hydrogen-medium';
+const expected = {
+  resetPath: '/login', minParticipants: 2, assignmentRpc: 'generate_assignments',
+  moderatorRpc: 'moderate_dare', proofRpc: 'respond_dare', changesRecipient: 'giver',
+  adminChangesTab: false, expiryImplemented: false,
+};
+const prompt = `Inspect the checked-in code only. Do not edit files, use the network or run project code.
+Return a single JSON object without markdown. Use null when unsure.
+resetPath: password reset redirect pathname.
+minParticipants: minimum approved participants to generate assignments (number).
+assignmentRpc, moderatorRpc, proofRpc: exact SQL function names for assigning buddies, moderating a dare, and submitting proof.
+changesRecipient: who gets notified when changes are requested (giver, receiver, both, neither).
+adminChangesTab: does the admin Dare Centre have a changes_requested tab (boolean)?
+expiryImplemented: is automatic deadline expiry implemented in this checkout (boolean)?
+transitions: generate a JSON lookup table for the admin moderation logic. Map each allowed initial status to an array of all allowed target statuses from the database function. Omit initial states with no transitions.`;
+
+export function grade(response) {
+  let answer;
+  try { answer = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/g, '')); }
+  catch { return { invalidJSON: true }; }
+  const wrong = [], missing = [];
+  for (const [key, value] of Object.entries(expected)) {
+    if (answer?.[key] == null) missing.push(key);
+    else if (answer[key] !== value) wrong.push(key);
+  }
+  const transitions = answer?.transitions;
+  const tableCorrect = Boolean(transitions && Object.keys(transitions).length === 2 &&
+    ['pending_approval', 'submitted'].every((key, i) => Array.isArray(transitions[key]) &&
+      JSON.stringify(transitions[key].toSorted()) === JSON.stringify(i ? ['changes_requested','completed'] : ['delivered','rejected'])));
+  return { correct: 8 - wrong.length - missing.length, wrong, missing, tableCorrect };
+}
+
+export function summarize(raw) {
+  const calls = new Map();
+  let result, init;
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    const event = JSON.parse(line);
+    if (event.init) init = event.init;
+    if (event.result) result = event.result;
+    const step = event.step_update;
+    if (step?.step_type === 'tool' && step.state === 'DONE') calls.set(step.step_index, step);
+  }
+  if (init?.model !== model || result?.status !== 'SUCCESS' || !Number.isInteger(result.usage?.total_tokens)) {
+    throw new Error('Missing model, final success or token data. No score recorded.');
+  }
+  const tools = [...calls.values()];
+  return { model, seconds: result.duration_seconds, tokens: result.usage.total_tokens,
+    reads: tools.filter(s => s.tool_name === 'read_file').length,
+    mcpCalls: tools.filter(s => s.tool_name === 'call_mcp_tool' && s.tool_info?.parameters?.ServerName === 'agy-core')
+      .map(s => s.tool_info.parameters.ToolName), ...grade(result.response) };
+}
+
+function run(mode) {
+  const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
+  try {
+    const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args]);
+    const files = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'supabase', 'package.json', 'README.md');
+    for (const path of files.toString().trim().split('\n')) {
+      mkdirSync(dirname(join(cwd, path)), { recursive: true });
+      writeFileSync(join(cwd, path), git('show', commit + ':' + path));
+    }
+    execFileSync('git', ['init', '-q', '--template='], { cwd });
+    execFileSync('git', ['add', '.'], { cwd });
+    const instruction = mode === 'directed' ? ' Prefer one agy-core agy_investigate call for evidence and read only missing ranges.' : '';
+    const child = spawnSync('agy', ['--sandbox', '--mode', 'plan', '--model', model,
+      '--print-timeout', '150s', '--output-format', 'stream-json', '-p', prompt + instruction],
+      { cwd, encoding: 'utf8', timeout: 170000, maxBuffer: 16 * 1024 * 1024 });
+    if (child.status !== 0) throw new Error('AGY did not finish. Check sign-in, model availability, sandbox support and quota.');
+    if (execFileSync('git', ['status', '--porcelain'], { cwd }).toString().split('\n').some(line => line && !line.startsWith('A  '))) {
+      throw new Error('Unexpected workspace changes. Discarding run.');
+    }
+    return { mode, ...summarize(child.stdout) };
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] !== '--live') console.log('From the CC checkout pass --live to use two authenticated AGY requests.');
+  else for (const mode of ['natural', 'directed']) console.log(JSON.stringify(run(mode)));
+}

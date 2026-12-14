@@ -150,6 +150,8 @@ export function buildIndex(repo, state, options) {
       }
     }
     const previous = new Map(saved?.entries ?? []);
+    const session = options.session;
+    if (session) for (const [path, entry] of session) previous.set(path, entry);
     const current = new Map();
     const oldPaths = new Map();
     const currentPaths = new Set(repo.paths.map(([path]) => path));
@@ -240,6 +242,17 @@ export function buildIndex(repo, state, options) {
         } else if (options.allowTransient && storageUnavailable(error)) {
           omitted.add('cache snapshot persistence blocked (' + error.code + '); used in-memory index');
         } else throw error;
+      }
+    }
+    // One map per MCP server. Only summaries survive requests. Revalidate the
+    // inventory, file fingerprint and Git object ID before every reuse.
+    if (session) {
+      session.clear();
+      let bytes = 0;
+      for (const [path, entry] of current) {
+        bytes += Buffer.byteLength(JSON.stringify([path, entry]));
+        if (bytes > 4 * 1024 * 1024) break;
+        session.set(path, entry);
       }
     }
     return { entries: current, info, bodies };

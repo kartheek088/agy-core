@@ -120,7 +120,7 @@ export function fileLookup(repo, { flags, offset, limit }) {
       excerpts: excerpts(lines, matcher, hits.slice(offset, offset + limit), limit) }] };
 }
 
-function excerpt(repo, path, entry, indexed) {
+export function excerpt(repo, path, entry, indexed) {
   const { bodies } = indexed;
   let body = bodies.get(path);
   if (body === undefined) {
@@ -192,7 +192,9 @@ export function context(repo, state, options, indexed, edges = graph(indexed.ent
     (edges.incoming.get(path) ?? []).map(edge => edge.from))) : new Set();
   const callerAnchors = ranked.filter(item => directConsumers.has(item.path) &&
     !item.test && item.referenceHits.some(row => row[0] === 'call')).slice(0, 12).map(item => item.path);
-  const { distances, evidence } = focused ? lookupPaths(seeds, callerAnchors, edges, entries, depth, matchesTest) :
+  const { distances, evidence } = operation === 'lookup' && depth === 0 ?
+    { distances: new Map(seeds.map(path => [path, 0])), evidence: new Map() } :
+    focused ? lookupPaths(seeds, callerAnchors, edges, entries, depth, matchesTest) :
     traverse(seeds, edges, depth, operation === 'impact' ? 'in' : 'both');
   // At the default trace frontier, include direct tests of reached consumers.
   // Keep explicit depth limits literal and avoid walking beyond those tests.

@@ -96,7 +96,7 @@ AI coding agents frequently struggle with three problems on real repositories:
   * Exact line-range `audit` claim validation, baseline diff `review`, completion `gate`, and non-executing `javascript-syntax` / `python-syntax` verification.
 * **Advisory Routing & Recovery (`scripts/route.mjs`):** Fast, Balanced, Deep, and Cowork policy previews, permission profiles, and bounded retry advice.
 * **Native Antigravity Plugin (`plugin.json`, `rules/`, `skills/`, `agents/`):** 12 task-specific skills, 1 concise permanent rule (`rules/AGENTS.md`), 1 read-only independent reviewer subagent (`agents/agy-independent-reviewer.md`), and safe install/update/rollback tooling (`scripts/plugin.mjs`).
-* **Local Stdio MCP Server (`mcp/server.mjs`, `mcp/tools.mjs`):** 16 read-only tools enabled by default and 3 opt-in write tools, supporting modern (`2026-07-28`) and legacy (`2024-11-05` through `2025-11-25`) MCP protocol negotiation.
+* **Local Stdio MCP Server (`mcp/server.mjs`, `mcp/tools.mjs`):** 17 read-only tools enabled by default and 3 opt-in write tools, supporting modern (`2026-07-28`) and legacy (`2024-11-05` through `2025-11-25`) MCP protocol negotiation.
 
 ### Experimental / Partial
 * **Isolated Visual Browser Fallback (`scripts/visual/chrome.mjs`):** Launches headless Chrome/Chromium inside Bubblewrap (`bwrap`) PID/user/IPC/network namespaces over inherited CDP pipes. Blocked in environments that restrict unprivileged user namespaces; native Antigravity browser workflows are preferred where available.
@@ -345,10 +345,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 ## MCP Tool Reference
 
-The MCP server exposes **16 read-only tools** by default and **3 write tools** when launched with `--state-dir` and `--allow-state-writes`. Full schemas and limits are documented in [mcp/TOOLS.md](mcp/TOOLS.md).
+The MCP server exposes **17 read-only tools** by default and **3 write tools** when launched with `--state-dir` and `--allow-state-writes`. Full schemas and limits are documented in [mcp/TOOLS.md](mcp/TOOLS.md).
 
 | Tool | Mode | Purpose |
 | --- | --- | --- |
+| `agy_investigate` | Read-only | Compact multi-feature source windows with explicit excerpt reuse |
 | `agy_context` | Read-only | Ranked keyword/file search with bounded excerpts and optional `scope` |
 | `agy_map` | Read-only | Dependency-centrality-ranked repo map (`scope`, `focus`, `bytes`, pagination) |
 | `agy_trace` | Read-only | Symbol definitions, references, static dependencies, and candidate tests |

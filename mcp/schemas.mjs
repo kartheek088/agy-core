@@ -29,6 +29,9 @@ const graphOptions = { limit, depth, expand: z.boolean().optional() };
 const offset = integer(0, 300).optional();
 const scope = list(path, 4, 1).optional();
 
+export const investigate = object({ task: query, scope, bytes: integer(2000, 16000).optional(),
+  known: list(z.string().regex(/^[a-f0-9]{16}$/), 64).optional() });
+
 export const context = object({ ...lookup, scope, offset: integer(0, MAX_FILE).optional(), memory: z.boolean().optional() })
   .refine(validLookup, fileLookupHint).refine(value => value.file || (value.offset ?? 0) <= 300,
     'Use an offset of at most 300 for repository-wide queries.');

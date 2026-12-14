@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reuse session index summaries, support compact multi-term agy_investigate requests and add CC retrieval and live diagnostics.
 - Detect the Git workspace per read-only MCP process, handle blank profiles, and preserve malformed configuration for repair.
 
 - Added an Antigravity CLI installer, project connection, live health check, status, update and removal commands.

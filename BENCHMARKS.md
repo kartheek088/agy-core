@@ -22,3 +22,19 @@ The tracked [historical results](benchmarks/results/) contain aggregate fixture 
 5. Publish aggregate results and synthetic fixtures in the private repository. Keep session transcripts, credentials and local config outside source control.
 
 See the original [scoring rubric and namespace requirements](docs/V0.9-EVALUATION.md#independent-assessment).
+
+## CC retrieval comparison
+
+Tested against kartheek088/cc at c436759ecab42225c8151174403f5cbe2a123092. Run `node benchmarks/cc-retrieval.mjs ../cc` with that clean checkout. For the baseline, install dependencies in a separate checkout at 4271b00 and run `node benchmarks/cc-retrieval.mjs ../cc ../before-cc/mcp/server.mjs --legacy`.
+
+| Method | First round text bytes | Median ms | Direct term/file hits |
+|---|---:|---:|---:|
+| Previous context × 8 | 31,094 | 1,247 | 19/19 |
+| Revised context × 8 | 18,870 | 108 | 19/19 |
+| Investigate × 1 | 7,663 | 20 | 19/19 |
+
+Three rounds per method in one process per method, including two warm rounds. Timing excludes startup. Bytes count one MCP text copy. Hits require a returned excerpt with the exact identifier in each file matched by git grep across src and supabase. All methods flagged incomplete scope or evidence. Direct hits say nothing about dependency coverage or generated code quality.
+
+Separately, replaying a recorded health request and six batches grew from 72,902 to 75,897 bytes (+4.1%). Complete batch operations increased from 2 to 15 of 25 under revised line and EOF handling. The original session is private. Neither measurement estimates model tokens.
+
+From the signed-in CC checkout, run `node ~/.local/share/agy-core/benchmarks/cc-live.mjs --live` for two quota-consuming requests on disposable snapshots. Compare natural and MCP-directed use, final token totals, eight factual checks and one generated transition table. Check mcpCalls before attributing results. Both runs have MCP available. This diagnostic cannot establish a disabled-plugin baseline, general coding quality or historical use.

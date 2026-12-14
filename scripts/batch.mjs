@@ -111,6 +111,8 @@ function validate(input, path) {
       if (value) args.push('--expand');
     } else args.push('--' + key, String(value));
   }
+  if (op === 'lookup' && !values.file && !values.expand && values.depth === undefined &&
+      /^[\w$]+$/.test(values.query)) args.push('--depth', '0');
   if (op === 'tests') args.push('--limit', '32');
   return { op, options: parseArgs(args, path), limit: bounded(values.limit, 12, 1, 32) };
 }
@@ -206,11 +208,23 @@ async function targetRead(repo, task, signal, timeout, notes) {
   if (content === null) throw new Error('Source unavailable or excluded by the content filter.');
   const lines = content.split(/\r?\n/);
   if (task.start > lines.length) throw new Error('Requested line is outside the current file.');
-  const end = Math.min(task.end, task.start + 23, lines.length);
-  if (end < task.end) notes.push(end === lines.length ? 'range reaches end of source' : 'source line limit');
-  const selected = lines.slice(task.start - 1, end);
-  if (selected.some(line => line.length > 200)) notes.push('snippet limit');
-  return { path: task.file, excerpts: [{ start: task.start, end, text: selected.map(line => line.slice(0, 200)).join('\n') }] };
+  // Prefer intact lines to cropping every line of dense JSX. Keep a bounded
+  // continuation for long files, and distinguish EOF from lost evidence.
+  const last = Math.min(task.end, lines.length);
+  const selected = [];
+  let remaining = 4200;
+  for (let i = task.start - 1; i < last && selected.length < 64; i++) {
+    const line = lines[i];
+    if (line.length > remaining && selected.length) break;
+    if (line.length > remaining) notes.push('snippet limit');
+    selected.push(line.slice(0, remaining));
+    remaining -= line.length + 1;
+    if (remaining <= 0) break;
+  }
+  const end = task.start + selected.length - 1;
+  if (end < last) notes.push('source window limit');
+  return { path: task.file, ...(end < last ? { nextLine: end + 1 } : {}),
+    excerpts: [{ start: task.start, end, text: selected.join('\n') }] };
 }
 
 function render(root, results, limit, preparation) {
@@ -274,7 +288,7 @@ export async function batch(args) {
   }
 }
 
-export async function executeBatch(request, signal, identity) {
+export async function executeBatch(request, signal, identity, session) {
   const scope = normalizeScope(request.scope);
   return withRepository(request.root, async repo => {
     const baseNotes = [...omitted];
@@ -300,7 +314,7 @@ export async function executeBatch(request, signal, identity) {
         omitted.clear();
         try {
           indexed = withinBudget(Math.min(3200, budget()), () => buildIndex(repo, state, {
-            readOnly: true, priorities: [...new Set(structural.flatMap(({ options: { flags } }) =>
+            readOnly: true, session, priorities: [...new Set(structural.flatMap(({ options: { flags } }) =>
               words(flags.symbol ?? flags.query ?? flags.file ?? '')))].slice(0, 24),
           }));
           edges = graph(indexed.entries, loadAliases(repo, indexed.entries));
@@ -371,13 +385,20 @@ export async function executeBatch(request, signal, identity) {
       }
     } else runMetadata(null);
     const reads = tasks.map((task, i) => [task, i]).filter(([task]) => task?.op === 'read');
+    const pendingReads = new Map();
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(request.concurrency, reads.length) }, async () => {
       while (next < reads.length) {
         const [task, i] = reads[next++];
         try {
-          const notes = [...baseNotes];
-          results[i] = complete(task.op, await targetRead(repo, task, signal, request.timeout, notes), notes);
+          const key = JSON.stringify([task.file, task.start, task.end]);
+          if (!pendingReads.has(key)) {
+            const notes = [...baseNotes];
+            const pending = targetRead(repo, task, signal, request.timeout, notes);
+            pendingReads.set(key, pending.then(data => ({ data, notes })));
+          }
+          const { data, notes } = await pendingReads.get(key);
+          results[i] = complete(task.op, data, [...notes]);
         } catch (error) { results[i] = failed(task.op, error.code ?? error.message); }
       }
     }));
