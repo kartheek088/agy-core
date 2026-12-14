@@ -1,6 +1,6 @@
 {
   "name": "agy-core",
-  "version": "0.10.0-mcp.preview.9",
+  "version": "0.10.0-mcp.preview.10",
   "description": "Install the AGY-Core native Antigravity plugin and read-only MCP server",
   "bin": { "agy-core": "install.mjs" },
   "files": ["install.mjs"],
