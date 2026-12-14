@@ -86,11 +86,14 @@ export function summarize(raw, score = grade) {
       metrics.mcpSeconds+=step.duration_seconds ?? 0;
     }
   }
-  return {model, seconds:result.duration_seconds, tokens:result.usage.total_tokens,
+  // Thinking and cache counters may overlap other categories. Never add them.
+  const usage = Object.fromEntries(['input_tokens','output_tokens','thinking_tokens','cache_read_tokens','total_tokens']
+    .map(key=>[key,Number.isSafeInteger(result.usage[key]) ? result.usage[key] : null]));
+  return {model, usage, seconds:result.duration_seconds, tokens:result.usage.total_tokens,
     reads,mcpCalls,metrics,...score(result.response)};
 }
 
-export function run(mode, question = prompt, score = grade, fixture) {
+export function run(mode, question = prompt, score = grade, fixture, env = process.env) {
   const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
   try {
     if (fixture) {
@@ -111,7 +114,7 @@ export function run(mode, question = prompt, score = grade, fixture) {
     const instruction = mode === 'directed' ? ' Prefer one agy-core agy_investigate call for evidence and read only missing ranges.' : '';
     const child = spawnSync('agy', ['--sandbox', '--mode', 'plan', '--model', model,
       '--print-timeout', '150s', '--output-format', 'stream-json', '-p', question + instruction],
-      { cwd, encoding: 'utf8', timeout: 170000, maxBuffer: 16 * 1024 * 1024 });
+      { cwd, env, encoding: 'utf8', timeout: 170000, maxBuffer: 16 * 1024 * 1024 });
     if (child.status !== 0) throw new Error('AGY did not finish. Check sign-in, model availability, sandbox support and quota.');
     if (execFileSync('git', ['status', '--porcelain'], { cwd }).toString().split('\n').some(line => line && !line.startsWith('A  '))) {
       throw new Error('Unexpected workspace changes. Discarding run.');

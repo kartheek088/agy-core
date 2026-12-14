@@ -54,3 +54,14 @@ From the CC checkout use `node ~/.local/share/agy-core/benchmarks/multi-live.mjs
 ### Reading the live diagnostics
 
 Each live result separates read_file calls into project paths, AGY-Core tool schema paths and saved tool output. Unclassified paths remain in the overall count. Repeated requests mean identical read arguments, even when the file may have changed. Schema bytes are parsed from reported read sizes when available. Observed MCP bytes count the logged output fields only. Calls without output and tool durations are counted separately. None of these is a token estimate. The native routing hook can recommend a tool in natural mode, so compare with the disabled control before attributing a change to MCP.
+
+### One-request routing diagnostic
+
+After updating, run `node ~/.local/share/agy-core/benchmarks/route-probe.mjs --live` from any folder. This uses one signed-in request on a temporary shipping project. It leaves your MCP configuration unchanged. The model is asked for a diagnostic code if present. Only the hook generates that random code, which it appends to a routing suggestion during this experiment. The probe keeps a hash and classification flags in a private temporary directory and removes it on normal return or caught failure. AGY may keep its usual conversation history.
+
+- `hook: unobserved` means there was no readable receipt. Possible reasons include a filtered environment variable or a hook that did not run.
+- `hook: skipped` means the observed hook emitted no suggestion. Inspect the first-invocation flag and classification.
+- `hook: suggestion-created` means the handler prepared a suggestion. A matching code in the reply gives evidence of delivery. A missing match remains inconclusive.
+- `mcpCalls` lists completed AGY-Core tool steps independently. Delivery does not guarantee an invocation, and the diagnostic changes the prompt, so do not use its cost as a paired benchmark.
+
+Live reports retain AGY's separate input, output, thinking, cache-read and total token fields. Missing counters are null. Use the reported total directly because categories may overlap.

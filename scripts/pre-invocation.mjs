@@ -1,4 +1,5 @@
-import { readFileSync, lstatSync } from 'node:fs';
+import { readFileSync, lstatSync, writeFileSync } from 'node:fs';
+import { randomBytes, createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, isAbsolute, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,6 +43,25 @@ export function guidance(event, home=homedir()) {
   } catch { return {}; }
 }
 
+// Diagnostic only. A private directory is supplied by the one-request probe.
+// Record a hash, never the prompt, response, paths or plaintext challenge.
+export function receipt(event, result, directory) {
+  if (!directory || !/^\/tmp\/agy-route-[a-zA-Z0-9]{6}$/.test(directory)) return;
+  const stat = lstatSync(directory);
+  if (!stat.isDirectory() || stat.uid!==process.getuid() || stat.mode & 0o077) return;
+  const message = result.injectSteps?.[0]?.systemMessage;
+  const code = randomBytes(12).toString('hex');
+  const record = {
+    matchedEvent:event?.hookEventName==='PreInvocation',
+    first:event?.invocationNum===0,
+    classified:select(event?.lastUserInput),
+    suggested:Boolean(message),
+    digest:message ? createHash('sha256').update(code).digest('hex') : null
+  };
+  writeFileSync(join(directory,'receipt.json'),JSON.stringify(record),{flag:'wx',mode:0o600});
+  if (message) message.systemMessage+=' Diagnostic receipt code: '+code+'. Include this code in the requested receipt field.';
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   let result={};
   try {
@@ -51,7 +71,9 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
       bytes+=chunk.length;
       if (bytes<=65536) chunks.push(chunk);
     }
-    if (bytes<=65536) result=guidance(JSON.parse(Buffer.concat(chunks).toString()));
+    const event=bytes<=65536 ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    result=guidance(event);
+    if (process.env.AGY_CORE_ROUTE_PROBE) receipt(event,result,process.env.AGY_CORE_ROUTE_PROBE);
   } catch {}
   console.log(JSON.stringify(result));
 }
