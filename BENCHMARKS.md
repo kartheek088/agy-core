@@ -38,3 +38,11 @@ Three rounds per method in one process per method, including two warm rounds. Ti
 Separately, replaying a recorded health request and six batches grew from 72,902 to 75,897 bytes (+4.1%). Complete batch operations increased from 2 to 15 of 25 under revised line and EOF handling. The original session is private. Neither measurement estimates model tokens.
 
 From the signed-in CC checkout, run `node ~/.local/share/agy-core/benchmarks/cc-live.mjs --live` for two quota-consuming requests on disposable snapshots. Compare natural and MCP-directed use, final token totals, eight factual checks and one generated transition table. Check mcpCalls before attributing results. Both runs have MCP available. This diagnostic cannot establish a disabled-plugin baseline, general coding quality or historical use.
+
+## Paired CC coding pilot
+
+Close other AGY sessions first. In the CC checkout, run `node ~/.local/share/agy-core/benchmarks/cc-pairs.mjs --pilot` for nine quota-consuming model requests or `--repeat` for 27. Requires agy-core enabled. The runner **temporarily disables agy-core across the active profile** for each control and restores it in a finally block. After interruption check `agy mcp list` and use `agy mcp enable agy-core` if needed. Other plugins stay unchanged.
+
+Each round rotates mode order across three tasks on the same pinned snapshot. Off and natural get identical prompts. Directed adds an MCP preference. Count calls to confirm actual use. Compare final reported tokens across all attempts and matched successful tasks. A cheaper failed answer is not a win.
+
+The scorer parses restricted JavaScript predicates, never executes arbitrary output, and compares 50 moderation, 40 response and 40 limit cases with migration 001. Solved requires every case for that task. Invalid syntax counts as unsolved. Four factual probes per task report incorrect and missing answers separately, indexed from one. Fewer wrong answers with more omissions can indicate abstention. These are narrow correctness checks, not project-wide quality or development cost. Repeated runs measure variability on the same tasks. New experiments cannot prove historical use.

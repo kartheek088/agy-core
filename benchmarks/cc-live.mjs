@@ -39,7 +39,7 @@ export function grade(response) {
   return { correct: 8 - wrong.length - missing.length, wrong, missing, tableCorrect };
 }
 
-export function summarize(raw) {
+export function summarize(raw, score = grade) {
   const calls = new Map();
   let result, init;
   for (const line of raw.split('\n')) {
@@ -57,10 +57,10 @@ export function summarize(raw) {
   return { model, seconds: result.duration_seconds, tokens: result.usage.total_tokens,
     reads: tools.filter(s => s.tool_name === 'read_file').length,
     mcpCalls: tools.filter(s => s.tool_name === 'call_mcp_tool' && s.tool_info?.parameters?.ServerName === 'agy-core')
-      .map(s => s.tool_info.parameters.ToolName), ...grade(result.response) };
+      .map(s => s.tool_info.parameters.ToolName), ...score(result.response) };
 }
 
-function run(mode) {
+export function run(mode, question = prompt, score = grade) {
   const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
   try {
     const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args]);
@@ -73,13 +73,13 @@ function run(mode) {
     execFileSync('git', ['add', '.'], { cwd });
     const instruction = mode === 'directed' ? ' Prefer one agy-core agy_investigate call for evidence and read only missing ranges.' : '';
     const child = spawnSync('agy', ['--sandbox', '--mode', 'plan', '--model', model,
-      '--print-timeout', '150s', '--output-format', 'stream-json', '-p', prompt + instruction],
+      '--print-timeout', '150s', '--output-format', 'stream-json', '-p', question + instruction],
       { cwd, encoding: 'utf8', timeout: 170000, maxBuffer: 16 * 1024 * 1024 });
     if (child.status !== 0) throw new Error('AGY did not finish. Check sign-in, model availability, sandbox support and quota.');
     if (execFileSync('git', ['status', '--porcelain'], { cwd }).toString().split('\n').some(line => line && !line.startsWith('A  '))) {
       throw new Error('Unexpected workspace changes. Discarding run.');
     }
-    return { mode, ...summarize(child.stdout) };
+    return { mode, ...summarize(child.stdout, score) };
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 }
 

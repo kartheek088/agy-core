@@ -19,3 +19,21 @@ test('CC scoring separates unsupported answers, omissions and transition errors'
   assert.deepEqual(result.mcpCalls, ['agy_investigate']);
   assert.equal(result.tokens, 123);
 });
+
+import { tasks, score } from '../benchmarks/cc-pairs.mjs';
+test('CC predicates cover every state, unknown actions and factual omissions', () => {
+  for (const task of tasks) {
+    const code=task[3].map(pair=>{
+      const [status,action]=pair.split(' ');
+      return `(status === '${status}' && action === '${action}')`;
+    }).join(' || ');
+    const result=score(task,JSON.stringify({code,facts:task[5]}));
+    assert.equal(result.solved,true);
+    assert.deepEqual(result.wrong,[]);
+    assert.equal(score(task,JSON.stringify({code:code+' || process.exit()'})).valid,false);
+    const bad=score(task,JSON.stringify({code:"action !== 'unknown'",facts:[false]}));
+    assert.equal(bad.solved,false);
+    assert.deepEqual(bad.wrong,[1]);
+    assert.deepEqual(bad.missing,[2,3,4]);
+  }
+});
