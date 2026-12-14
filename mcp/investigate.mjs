@@ -16,6 +16,7 @@ export function investigate(repo, indexed, { task, bytes, known = [] }) {
   bytes ??= Math.min(8000, 2000 + 1000 * terms.length);
   const groups = terms.map(() => []);
   const seen = new Set(known);
+  const expansions = new Map();
   let remaining = MAX_SOURCE;
   for (const [path, entry] of indexed.entries) {
     if (!budget()) { omitted.add('retrieval time limit'); break; }
@@ -64,13 +65,23 @@ export function investigate(repo, indexed, { task, bytes, known = [] }) {
         if (!closed()) omitted.add('SQL boundary uncertain');
       }
       let text = lines.slice(i, end).join('\n');
-      if (text.length > 1200) { end = i + 1; text = lines[i]; omitted.add('long block shortened'); }
+      // Reserve direct matches first. Spend remaining bytes on function bodies.
+      let expansion;
+      if (text.length > 1200 && end > i + 1) {
+        if (Buffer.byteLength(text) < Math.min(bytes, 2001)) {
+          const id = createHash('sha256').update(JSON.stringify([path, entry.hash, i, end, 0])).digest('hex').slice(0,16);
+          expansion = {id, path, line:i+1, end, text};
+        } else omitted.add('block exceeds response budget');
+        end = i + 1;
+        text = lines[i];
+      }
       const start = text.length > 600 && end === i + 1 ? Math.max(0, hit - 160) : 0;
       if (end === i + 1 && text.length > 600) {
         text = text.slice(start, start + 600);
         omitted.add('long line shortened');
       }
       const id = createHash('sha256').update(JSON.stringify([path, entry.hash, i, end, start])).digest('hex').slice(0, 16);
+      if (expansion) expansions.set(id, expansion);
       windows.push({ j, score, row: { id, path, line: i + 1, end, ...(start ? { column: start + 1 } : {}), text } });
     }
     // A small module with several hits often costs less than its separate
@@ -119,11 +130,29 @@ export function investigate(repo, indexed, { task, bytes, known = [] }) {
     data.unreturned = terms.filter((_, j) => groups[j].length && !groups[j].some(x => returned.has(x.row.id)));
     data.incomplete = [...omitted];
   }
+  const pending = data.results.filter(row => expansions.has(row.id));
+  if (pending.length) omitted.add('long block shortened');
   coverage();
   while (size(data) > bytes && data.results.length) {
     data.results.pop();
     omitted.add('output byte limit');
     coverage();
+  }
+  for (const [index, row] of data.results.entries()) {
+    const full = expansions.get(row.id);
+    if (!full) continue;
+    const {text, ...ref} = full;
+    data.results[index] = seen.has(full.id) ? {...ref,reused:true} : full;
+    if (size(data) > bytes) data.results[index] = row;
+  }
+  if (pending.length) {
+    // A newly expanded body can subsume a separate hit later in the same file.
+    data.results = data.results.filter(row => !data.results.some(other =>
+      other.path === row.path && other.line <= row.line && other.end >= row.end &&
+      other.end - other.line > row.end - row.line));
+  }
+  if (pending.length && !data.results.some(row => expansions.has(row.id))) {
+    data.incomplete = data.incomplete.filter(reason => reason !== 'long block shortened');
   }
   if (size(data) > bytes) throw new Error('Increase the investigation byte budget.');
   return data;

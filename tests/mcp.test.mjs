@@ -418,3 +418,20 @@ test('small multi-hit modules reuse one complete window within the default budge
   const next=await client.get('investigate',{task,scope:['app.mjs'],known:[result.results[0].id]});
   assert.equal(next.results[0].reused,true);
 });
+
+test('investigation retains a medium SQL function when response space permits',timeout,async t=>{
+  const f=fixture(t);
+  const root=join(f.temp,'invoices');
+  const sql=['create function quote_invoice() returns integer as $$','begin',
+    ...Array.from({length:8},(_,i)=>'  -- '+i+' '+ 'example '.repeat(20)),
+    '  return checked_total();','end $$ language plpgsql;'].join('\n');
+  createFixture(root,{'invoice.sql':sql});
+  const client=await connect(t,f,{cwd:root,args:[entry,'--auto']});
+  const task='quote_invoice checked_total';
+  const result=await client.get('investigate',{task});
+  assert.equal(result.results.length,1);
+  assert.equal(result.results[0].text,sql);
+  assert.ok(Buffer.byteLength(JSON.stringify({ok:true,data:result}))<=3000);
+  const repeat=await client.get('investigate',{task, known:[result.results[0].id]});
+  assert.equal(repeat.results[0].reused,true);
+});
