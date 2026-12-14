@@ -28,7 +28,7 @@ cd /path/to/your/git-project
 agy-core doctor
 ```
 
-Installation and updates automatically check plugin discovery, MCP health and tool availability in the managed checkout. Start a fresh `agy` session in each trusted standalone Git project. No per-project registration is needed. Project detection happens at server startup, so changing directories inside a running session does not switch roots. Linked worktrees, repositories without an index and non-Git folders stay idle. The model decides when to invoke tools. A healthy registration does not guarantee use or lower token consumption.
+Installation and updates automatically check plugin discovery, MCP health and tool availability in a disposable Git project outside the managed checkout. Start a fresh `agy` session in each trusted standalone Git project. No per-project registration is needed. Project detection happens at server startup, so changing directories inside a running session does not switch roots. Linked worktrees, repositories without an index and non-Git folders stay idle. The model decides when to invoke tools. A healthy registration does not guarantee use or lower token consumption.
 
 | Command | Effect |
 | --- | --- |

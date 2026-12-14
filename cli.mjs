@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { workspaceRoot } from './mcp/workspace.mjs';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,11 @@ const node = process.execPath;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
 function run(command, ...args) {
-  const result = spawnSync(command, args, { cwd: base, encoding: 'utf8', timeout: 120000 });
+  return runAt(base, command, ...args);
+}
+
+function runAt(cwd, command, ...args) {
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 120000 });
   if (result.error || result.status !== 0) {
     throw new Error(command + ' ' + args.slice(0, 2).join(' ') + ' failed. ' +
       (result.error?.message ?? result.stderr.trim().slice(-400)));
@@ -101,7 +105,19 @@ function install() {
   if (!linked()) symlinkSync(self, link);
   console.log('Installed', link, '— keep this checkout.');
   enableAuto();
-  console.log(run(node, self, 'doctor'));
+  // The managed checkout lives under .local, which must remain excluded.
+  // Verify automatic discovery in a private project without touching user files.
+  const project = mkdtempSync('/tmp/agy-probe-');
+  try {
+    const git = (...args) => runAt(project, '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin',
+      'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'git', ...args);
+    git('init', '--quiet', '--template=');
+    writeFileSync(join(project, 'probe.js'), 'export const ready = true;\n');
+    git('add', '--', 'probe.js');
+    console.log(runAt(project, node, self, 'doctor'));
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
   if (!process.env.PATH.split(':').includes(dirname(link))) console.log('Add ~/.local/bin to PATH.');
 }
 

@@ -102,3 +102,29 @@ test('one global registration serves successive projects without local setup', t
     assert.equal(existsSync(join(project,'.agents')),false);
   }
 });
+
+test('update from home probes a disposable project outside the protected managed checkout', t => {
+  const {home,env,config}=profile(t);
+  if (spawnSync('agy',['--version'],{env,cwd:home}).status!==0) return t.skip('AGY unavailable');
+  const source=join(home,'source');
+  const managed=join(home,'.local/share/agy-core');
+  const invoke=(command,args,cwd=home)=>{
+    const result=spawnSync(command,args,{cwd,env,encoding:'utf8',timeout:30000});
+    assert.equal(result.status,0,result.stderr);
+    return result.stdout;
+  };
+  const base=join(cli,'..');
+  const paths=invoke('git',['ls-files','cli.mjs','scripts','agents','skills','rules','plugin.json','package.json','mcp'],base).trim().split('\n');
+  createFixture(source,Object.fromEntries(paths.map(path=>[path,readFileSync(join(base,path),'utf8')])));
+  invoke('git',['clone','--quiet',source,managed]);
+  // Reuse the already installed SDK rather than contacting npm in a test.
+  writeFileSync(join(home,'npm'),'#!/bin/sh\nexec ln -s "$TEST_DEPS" node_modules\n',{mode:0o755});
+  env.TEST_DEPS=join(base,'node_modules');
+  env.PATH=home+':'+env.PATH;
+  const installed=join(managed,'cli.mjs');
+  assert.match(invoke(process.execPath,[installed,'update']),/agy_health OK/);
+  assert.deepEqual(JSON.parse(readFileSync(config)).mcpServers['agy-core'].args,[join(managed,'mcp/server.mjs'),'--auto']);
+  assert.match(invoke(process.execPath,[installed,'doctor']),/idle outside/);
+  assert.match(invoke(process.execPath,[installed,'doctor'],source),/agy_health OK/);
+  assert.notEqual(spawnSync(process.execPath,[installed,'doctor'],{cwd:managed,env}).status,0);
+});
