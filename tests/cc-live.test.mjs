@@ -37,3 +37,21 @@ test('CC predicates cover every state, unknown actions and factual omissions', (
     assert.deepEqual(bad.missing,[2,3,4]);
   }
 });
+
+import { suite } from '../benchmarks/multi-live.mjs';
+import { question } from '../benchmarks/cc-pairs.mjs';
+test('multi-project live cases enforce alias ordering and reject stale rules',()=>{
+  const answers=[
+    "(status === 'ready' && (action === 'send' || action === 'release')) || (status === 'held' && action === 'release') || (status === 'sent' && action === 'recall') || ((status === 'ready' || status === 'draft' || status === 'returned') && action === 'cancel')",
+    "((status === 'open' || status === 'failed') && (action === 'charge' || action === 'retry')) || ((status === 'review' || status === 'open') && (action === 'void' || action === 'cancel')) || (status === 'settled' && action === 'refund')"
+  ];
+  for (const [i,code] of answers.entries()) {
+    const task=suite[i];
+    assert.match(question(task),/active entry point/);
+    const grade=expr=>score(task,JSON.stringify({code:expr,facts:task[5]}));
+    assert.equal(grade(code).solved,true);
+    assert.equal(grade(code+" || action === 'unknown'").solved,false);
+    assert.equal(grade(code).cases,[36,42][i]);
+  }
+  assert.match(question(suite[2]),/SQL migrations/);
+});

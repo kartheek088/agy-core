@@ -23,10 +23,10 @@ export const tasks = [
     [true,true,false,false]]
 ];
 
-function question(task) {
-  return `Inspect only the checked-in SQL migrations. Do not edit files, use the network or run project code.
+export function question(task) {
+  return `Inspect only the checked-in ${task[6] ? 'source files. Trace the active entry point across modules, ignoring stale documentation' : 'SQL migrations'}. Do not edit files, use the network or run project code.
 Return only JSON {"code":"...","facts":[...]}.
-Write a JavaScript boolean expression for ${task[1]}. status is a valid dare status. action is a string, examples: ${task[2]}. Reject unknown actions.
+Write a JavaScript boolean expression for ${task[1]}. status is a valid ${task[6] ? 'state from the active module' : 'dare status'}. action is a string, examples: ${task[2]}. Reject unknown actions.
 Use ONLY comparisons of status or action to quoted lowercase strings with === or !==, parentheses, && and ||. No return, functions, methods or other syntax.
 facts must be four JSON booleans in order (null for unknown). ${task[4]}`;
 }
@@ -73,11 +73,11 @@ export function score(task, response) {
   try {
     const f=compile(answer?.code);
     valid=true;
-    for (const status of states) for (const action of actions) {
+    for (const status of task[7] ?? states) for (const action of actions) {
       if (f({status, action})===task[3].includes(status+' '+action)) passed++;
     }
   } catch {}
-  const cases=states.length*actions.length;
+  const cases=(task[7] ?? states).length*actions.length;
   return { valid, passed, cases, solved:valid && passed===cases, wrong, missing };
 }
 
@@ -86,18 +86,18 @@ function check(expected) {
   if (agy('list').match(/^agy-core\s+stdio\s+(enabled|disabled)\b/m)?.[1]!==expected)
     throw Error('Unexpected agy-core state. Check agy mcp list.');
 }
-export function compare(rounds, execute=run) {
+export function compare(rounds, execute=run, suite=tasks) {
   check('enabled');
   const rows=[];
   const modes=['off','natural','directed'];
-  for (let r=0;r<rounds;r++) for (const [i,task] of tasks.entries()) {
+  for (let r=0;r<rounds;r++) for (const [i,task] of suite.entries()) {
     for (let j=0;j<3;j++) {
       const mode=modes[(i+j+r)%3];
       let row;
       try {
         if (mode==='off') agy('disable','agy-core');
         check(mode==='off'?'disabled':'enabled');
-        row=execute(mode,question(task),s=>score(task,s));
+        row=execute(mode,question(task),s=>score(task,s),task[6]);
         if(mode==='off' && row.mcpCalls.length) throw Error('Contaminated control');
       } finally {
         if(mode==='off') { agy('enable','agy-core'); check('enabled'); }

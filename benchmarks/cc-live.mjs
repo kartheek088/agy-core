@@ -1,4 +1,4 @@
-// Opt-in paired diagnostic. Only the pinned public source snapshot is materialized.
+// Opt-in paired diagnostic. Only the pinned public source snapshot or a built-in fixture is materialized.
 // Never run model-generated code. Report metrics, not transcripts or credentials.
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -60,14 +60,21 @@ export function summarize(raw, score = grade) {
       .map(s => s.tool_info.parameters.ToolName), ...score(result.response) };
 }
 
-export function run(mode, question = prompt, score = grade) {
+export function run(mode, question = prompt, score = grade, fixture) {
   const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
   try {
-    const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args]);
-    const files = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'supabase', 'package.json', 'README.md');
-    for (const path of files.toString().trim().split('\n')) {
-      mkdirSync(dirname(join(cwd, path)), { recursive: true });
-      writeFileSync(join(cwd, path), git('show', commit + ':' + path));
+    if (fixture) {
+      for (const [name, body] of Object.entries(fixture)) {
+        if (!/^[a-z_]+\.(js|py|md)$/.test(name)) throw Error('Bad fixture path');
+        writeFileSync(join(cwd,name),body);
+      }
+    } else {
+      const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args]);
+      const files = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'supabase', 'package.json', 'README.md');
+      for (const path of files.toString().trim().split('\n')) {
+        mkdirSync(dirname(join(cwd, path)), { recursive: true });
+        writeFileSync(join(cwd, path), git('show', commit + ':' + path));
+      }
     }
     execFileSync('git', ['init', '-q', '--template='], { cwd });
     execFileSync('git', ['add', '.'], { cwd });
