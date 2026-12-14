@@ -13,7 +13,7 @@ export function investigate(repo, indexed, { task, bytes, known = [] }) {
   if (!all.length) throw new Error('Provide specific identifiers or feature keywords.');
   const terms = all.slice(0, 10);
   if (terms.length < all.length) omitted.add('query term limit');
-  bytes ??= terms.length <= 2 ? 4000 : 8000;
+  bytes ??= Math.min(8000, 2000 + 1000 * terms.length);
   const groups = terms.map(() => []);
   const seen = new Set(known);
   let remaining = MAX_SOURCE;
@@ -72,6 +72,18 @@ export function investigate(repo, indexed, { task, bytes, known = [] }) {
       }
       const id = createHash('sha256').update(JSON.stringify([path, entry.hash, i, end, start])).digest('hex').slice(0, 16);
       windows.push({ j, score, row: { id, path, line: i + 1, end, ...(start ? { column: start + 1 } : {}), text } });
+    }
+    // A small module with several hits often costs less than its separate
+    // windows plus repeated paths and IDs. Only merge when the wire size falls.
+    const unique = new Map(windows.map(w => [w.row.id, w.row]));
+    if (unique.size > 1 && lines.length <= 16) {
+      const text = lines.join('\n');
+      const id = createHash('sha256').update(JSON.stringify([path, entry.hash, 0, lines.length, 0])).digest('hex').slice(0,16);
+      const whole = {id, path, line:1, end:lines.length, text};
+      if (text.length<=600 && ![...unique.keys()].some(key=>seen.has(key)) &&
+          Buffer.byteLength(JSON.stringify(whole)) < Buffer.byteLength(JSON.stringify([...unique.values()]))) {
+        for (const window of windows) window.row=whole;
+      }
     }
     // Route contained hits to the same complete window even if the inner
     // identifier was requested first. Never merge across files or revisions.

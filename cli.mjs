@@ -157,7 +157,8 @@ async function main([action, ...args]) {
       console.log('MCP:', mcp?.auto ? 'automatic' : 'fixed', root ?? (mcp ? 'idle' : 'absent'), mcp?.enabled ? 'enabled' : 'inactive');
       if (action === 'status') return;
       if (!native?.enabled || native.version !== json(join(base, 'plugin.json')).version ||
-          !native.skills?.includes('agy-engineer') || !native.rules?.includes('AGENTS.md')) throw new Error('Install or enable the native plugin.');
+          !native.skills?.includes('agy-engineer') || !native.rules?.includes('AGENTS.md') ||
+          !native.hooks?.includes('agy-core-routing')) throw new Error('Install or enable the native plugin.');
       if (!mcp?.enabled || !mcp.currentNode) throw new Error('Run agy-core connect from the intended project.');
       await probe(root, mcp.auto);
       return;

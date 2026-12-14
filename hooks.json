@@ -1,0 +1,8 @@
+{
+  "agy-core-routing": {
+    "enabled": true,
+    "PreInvocation": [
+      {"type": "command", "command": "node ./scripts/pre-invocation.mjs", "timeout": 3}
+    ]
+  }
+}

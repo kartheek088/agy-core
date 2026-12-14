@@ -3,7 +3,7 @@
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const commit = 'c436759ecab42225c8151174403f5cbe2a123092';
@@ -54,10 +54,40 @@ export function summarize(raw, score = grade) {
     throw new Error('Missing model, final success or token data. No score recorded.');
   }
   const tools = [...calls.values()];
-  return { model, seconds: result.duration_seconds, tokens: result.usage.total_tokens,
-    reads: tools.filter(s => s.tool_name === 'read_file').length,
-    mcpCalls: tools.filter(s => s.tool_name === 'call_mcp_tool' && s.tool_info?.parameters?.ServerName === 'agy-core')
-      .map(s => s.tool_info.parameters.ToolName), ...score(result.response) };
+  const seen = new Set();
+  const metrics = {schemaReads:0, outputReads:0, projectReads:0, repeatedReadRequests:0,
+    schemaBytes:0, unknownSchemaSizes:0, observedMcpBytes:0, mcpWithoutOutput:0, mcpSeconds:0};
+  const mcpCalls=[];
+  let reads=0;
+  for (const step of tools) {
+    const {parameters:p={},output}=step.tool_info ?? {};
+    const bytes=output==null ? 0 : Buffer.byteLength(typeof output==='string'?output:JSON.stringify(output));
+    if (step.tool_name==='read_file') {
+      reads++;
+      if (typeof p.Path!=='string') continue;
+      const key=JSON.stringify(Object.entries(p).sort(([a],[b])=>a.localeCompare(b)));
+      if (seen.has(key)) metrics.repeatedReadRequests++;
+      seen.add(key);
+      if (p.Path.includes('/antigravity-cli/mcp/agy-core/')) {
+        metrics.schemaReads++;
+        const report=typeof output==='string' && output.match(/^\d+ lines?, (\d+) bytes?$/);
+        if (report) metrics.schemaBytes+=Number(report[1]);
+        else metrics.unknownSchemaSizes++;
+      } else if (p.Path.includes('/.system_generated/steps/')) metrics.outputReads++;
+      else if (init.cwd) {
+        const rel=relative(init.cwd,resolve(init.cwd,p.Path));
+        if (rel!=='..' && !rel.startsWith('../') && !isAbsolute(rel)) metrics.projectReads++;
+      }
+    }
+    if (step.tool_name==='call_mcp_tool' && p.ServerName==='agy-core') {
+      mcpCalls.push(/^agy_[a-z_]+$/.test(p.ToolName) ? p.ToolName : 'unknown');
+      metrics.observedMcpBytes+=bytes;
+      if (output==null) metrics.mcpWithoutOutput++;
+      metrics.mcpSeconds+=step.duration_seconds ?? 0;
+    }
+  }
+  return {model, seconds:result.duration_seconds, tokens:result.usage.total_tokens,
+    reads,mcpCalls,metrics,...score(result.response)};
 }
 
 export function run(mode, question = prompt, score = grade, fixture) {

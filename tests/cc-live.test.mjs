@@ -55,3 +55,16 @@ test('multi-project live cases enforce alias ordering and reject stale rules',()
   }
   assert.match(question(suite[2]),/SQL migrations/);
 });
+
+test('live diagnostics separate schema, spill and repeated reads without disclosing source',()=>{
+  const paths=['/home/x/antigravity-cli/mcp/agy-core/agy_trace.json','/tmp/.system_generated/steps/1/output.txt','private.js','private.js'];
+  const events=[{init:{model:'gemini-4-hydrogen-medium',cwd:'/repo'}},
+    ...paths.map((Path,step_index)=>({step_update:{step_index,state:'DONE',step_type:'tool',tool_name:'read_file',tool_info:{parameters:{Path},output:'1 lines, 321 bytes'}}})),
+    {result:{usage:{total_tokens:300},status:'SUCCESS',response:'{}'}}];
+  const row=summarize(events.map(e=>JSON.stringify(e)).join('\n'));
+  assert.equal(row.metrics.schemaBytes,321);
+  assert.equal(row.metrics.projectReads,2);
+  assert.equal(row.metrics.outputReads,1);
+  assert.equal(row.metrics.repeatedReadRequests,1);
+  assert.doesNotMatch(JSON.stringify(row),/private.js|abc/);
+});

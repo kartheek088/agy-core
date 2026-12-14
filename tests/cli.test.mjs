@@ -114,7 +114,7 @@ test('update from home probes a disposable project outside the protected managed
     return result.stdout;
   };
   const base=join(cli,'..');
-  const paths=invoke('git',['ls-files','cli.mjs','scripts','agents','skills','rules','plugin.json','package.json','mcp'],base).trim().split('\n');
+  const paths=invoke('git',['ls-files','cli.mjs','scripts','agents','skills','rules','plugin.json','hooks.json','package.json','mcp'],base).trim().split('\n');
   createFixture(source,Object.fromEntries(paths.map(path=>[path,readFileSync(join(base,path),'utf8')])));
   invoke('git',['clone','--quiet',source,managed]);
   // Reuse the already installed SDK rather than contacting npm in a test.

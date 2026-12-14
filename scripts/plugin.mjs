@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { canonicalRoot, dirFlags, openBelow, read, withApprovedDirectory } from './repository.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
-const files = ['plugin.json', 'rules', 'skills', 'scripts', 'agents'];
+const files = ['plugin.json', 'hooks.json', 'rules', 'skills', 'scripts', 'agents'];
 const name = 'agy-core';
 const fdPath = fd => '/proc/self/fd/' + fd;
 const operations = ['install', 'update', 'rollback', 'remove', 'health'];

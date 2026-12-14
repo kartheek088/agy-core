@@ -1,6 +1,6 @@
 # AGY-Core
 
-**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.9.0`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
+**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.9.1`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
 
 It gives AI coding agents bounded, descriptor-pinned codebase retrieval, static dependency graphs, centrality-ranked repo maps, workflow routing, revisioned task checkpoints, and evidence-backed quality gates—without sending telemetry, opening network listeners, or executing untrusted repository code.
 
@@ -15,6 +15,10 @@ npx --yes git+https://github.com/kartheek088/agy-core.git install
 Install once, then launch `agy` in a trusted Git project or subdirectory. The user-wide read-only MCP registration uses `--auto`. Each server process resolves the nearest standalone Git checkout from its launch directory once. Concurrent sessions do not rewrite the registration. Outside Git, only idle health is exposed. Restart AGY after installing. Existing users can run `~/.local/bin/agy-core update` to migrate from a managed fixed root.
 
 The [npm installer](npm/) is a separate package. After its first public release, the equivalent command is `npx agy-core install`. Maintainers publish from a clean checkout with `npm publish ./npm --access public --tag latest` after reviewing the packed files and pinned revision. The repository root stays private on npm.
+
+### Automatic routing
+
+The native plugin includes a [PreInvocation hook](https://antigravity.google/docs/hooks/). It checks the first model invocation for cross-module or caller questions and can add a short, fixed tool suggestion. It skips explicit MCP instructions, disabled or fixed registrations, unsupported projects and ambiguous multiple workspaces. It never copies prompt text into that suggestion, stores prompts, invokes an extra model or changes permissions. The model chooses the tools. An enabled hook is not proof of invocation or savings. Use direct reads for small tasks.
 
 ## Quick start for Antigravity CLI
 
@@ -190,7 +194,7 @@ project=/absolute/path/to/project
   stage=$(mktemp -d -- "$project/.agy-core-stage.XXXXXXXX")
   trap 'rm -r -- "$stage"' EXIT
   mkdir -- "$stage/bundle" "$stage/home"
-  cp -R -- plugin.json rules skills scripts agents "$stage/bundle/"
+  cp -R -- plugin.json hooks.json rules skills scripts agents "$stage/bundle/"
   env -i HOME="$stage/home" PATH="$PATH" agy plugin validate --strict "$stage/bundle"
   mv -T -n -- "$stage/bundle" "$plugin"
   [ ! -e "$stage/bundle" ]

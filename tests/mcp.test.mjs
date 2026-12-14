@@ -407,3 +407,14 @@ test('budget omissions differ from unmatched terms',timeout,async t=>{
   assert.ok(result.unreturned.length>0);
   assert.ok(Buffer.byteLength(JSON.stringify({ok:true,data:result}))<=2000);
 });
+
+test('small multi-hit modules reuse one complete window within the default budget',timeout,async t=>{
+  const f=fixture(t);
+  const client=await connect(t,f);
+  const task='import count';
+  const result=await client.get('investigate',{task,scope:['app.mjs']});
+  assert.equal(result.results.length,1);
+  assert.match(result.results[0].text,/import .*\nexport const count/);
+  const next=await client.get('investigate',{task,scope:['app.mjs'],known:[result.results[0].id]});
+  assert.equal(next.results[0].reused,true);
+});

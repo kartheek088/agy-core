@@ -50,3 +50,7 @@ The scorer parses restricted JavaScript predicates, never executes arbitrary out
 ## Mixed-project pilot
 
 From the CC checkout use `node ~/.local/share/agy-core/benchmarks/multi-live.mjs --pilot`. Close other AGY sessions first. The same profile-wide toggle and recovery instructions above apply. Nine model requests cover the pinned CC limits task and two disposable synthetic projects (JavaScript shipping and Python billing) with stale alternatives. Each mode gets 118 predicate cases and 12 factual probes. The native plugin remains installed throughout. Compare natural against off for everyday use and directed against off for explicit tool use. This is a pilot with a single observation per task per mode. It cannot establish consistency, historical use, or general code quality.
+
+### Reading the live diagnostics
+
+Each live result separates read_file calls into project paths, AGY-Core tool schema paths and saved tool output. Unclassified paths remain in the overall count. Repeated requests mean identical read arguments, even when the file may have changed. Schema bytes are parsed from reported read sizes when available. Observed MCP bytes count the logged output fields only. Calls without output and tool durations are counted separately. None of these is a token estimate. The native routing hook can recommend a tool in natural mode, so compare with the disabled control before attributing a change to MCP.
