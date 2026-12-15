@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { setting } from './scripts/prefetch-setting.mjs';
 import { workspaceRoot } from './mcp/workspace.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -11,7 +12,7 @@ const base = dirname(self);
 const server = join(base, 'mcp/server.mjs');
 const link = join(homedir(), '.local/bin/agy-core');
 const config = join(homedir(), '.gemini/config/mcp_config.json');
-const usage = 'agy-core install | connect [project] | status | doctor | update | uninstall';
+const usage = 'agy-core install | connect [project] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
 const node = process.execPath;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -127,6 +128,10 @@ async function main([action, ...args]) {
   if (process.platform !== 'linux' || !process.getuid() || !existsSync('/proc/self/fd') ||
       Number(process.versions.node.split('.')[0]) < 22) throw new Error('Use non-root Linux with procfs and Node 22+.');
   switch (action) {
+    case 'prefetch-on':
+    case 'prefetch-off':
+      console.log('Trusted project source prefetch:', setting(homedir(),action.slice(9))?'enabled':'disabled');
+      return;
     case 'install': return install();
     case 'update': {
       if (run('git', 'branch', '--show-current') !== 'main' || run('git', 'status', '--porcelain')) {
@@ -150,6 +155,7 @@ async function main([action, ...args]) {
     }
     case 'status':
     case 'doctor': {
+      console.log('Trusted project source prefetch:',setting(homedir())?'enabled':'disabled');
       const native = plugin();
       const mcp = binding();
       console.log('Plugin:', native?.version ?? 'absent', native?.enabled ? 'enabled' : 'inactive');
@@ -168,6 +174,7 @@ async function main([action, ...args]) {
       if (mcp) run('agy', 'mcp', 'remove', 'agy-core');
       if (plugin()) run('agy', 'plugin', 'uninstall', 'agy-core');
       if (linked()) unlinkSync(link);
+      if (setting(homedir())) setting(homedir(),'off');
       console.log('Removed user registrations. Checkout and project state retained.');
       return;
     }

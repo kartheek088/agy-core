@@ -1,6 +1,6 @@
 # AGY-Core
 
-**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.9.1`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
+**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.9.2`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
 
 It gives AI coding agents bounded, descriptor-pinned codebase retrieval, static dependency graphs, centrality-ranked repo maps, workflow routing, revisioned task checkpoints, and evidence-backed quality gates—without sending telemetry, opening network listeners, or executing untrusted repository code.
 
@@ -19,6 +19,14 @@ The [npm installer](npm/) is a separate package. After its first public release,
 ### Automatic routing
 
 The native plugin includes a [PreInvocation hook](https://antigravity.google/docs/hooks/). It checks the first model invocation for cross-module or caller questions and can add a short, fixed tool suggestion. It skips explicit MCP instructions, disabled or fixed registrations, unsupported projects and ambiguous multiple workspaces. It never copies prompt text into that suggestion, stores prompts, invokes an extra model or changes permissions. The model chooses the tools. An enabled hook is not proof of invocation or savings. Use direct reads for small tasks.
+
+### Optional source prefetch
+
+Run `agy-core prefetch-on` once for your user account, then launch `agy` normally in trusted standalone Git projects. This setting is off by default. Disable it with `agy-core prefetch-off` or launch a session with `AGY_CORE_NO_PREFETCH=1 agy`. It applies across projects and does not maintain a trust list. Leave it disabled if your projects may contain material you cannot share with the model.
+
+For first-invocation cross-module or caller questions, the native hook uses the local read-only index and import graph to rank tracked code. It can attach up to seven excerpts (3,200 bytes of JSON, 2,400 for caller tracing) as labeled user-message data. Source is never interpolated into a system instruction. AGY can retain these excerpts in conversation history. Files differing from the index, ignored paths and known sensitive patterns are skipped. Filtering is heuristic and cannot catch all secrets, prompt injections or natural-language scope restrictions. Use the session override where scope matters. The stored marker `~/.agy-core-prefetch` contains only the preference.
+
+Simple requests skip prefetch. Missing evidence, unsupported projects and timeouts fall back to standard routing or native reads. Results can be partial or stale. Inspect current source before editing. This native path does not require Gemini to call the MCP server.
 
 ## Quick start for Antigravity CLI
 

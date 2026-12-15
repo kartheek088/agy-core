@@ -93,7 +93,7 @@ export function summarize(raw, score = grade) {
     reads,mcpCalls,metrics,...score(result.response)};
 }
 
-export function run(mode, question = prompt, score = grade, fixture, env = process.env) {
+export function run(mode, question = prompt, score = grade, fixture, env = {...process.env, AGY_CORE_NO_PREFETCH:'1'}) {
   const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
   try {
     if (fixture) {
