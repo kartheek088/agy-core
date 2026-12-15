@@ -65,3 +65,9 @@ After updating, run `node ~/.local/share/agy-core/benchmarks/route-probe.mjs --l
 - `mcpCalls` lists completed AGY-Core tool steps independently. Delivery does not guarantee an invocation, and the diagnostic changes the prompt, so do not use its cost as a paired benchmark.
 
 Live reports retain AGY's separate input, output, thinking, cache-read and total token fields. Missing counters are null. Use the reported total directly because categories may overlap.
+
+### Small-project prefetch experiment
+
+Run `node benchmarks/prefetch-pair.mjs` for a local check with no model calls. Add `--live` to run two signed-in requests in randomized order on disposable copies of the shipping fixture. Both retain the normal plugin and MCP configuration. The prefetch arm supplies all seven synthetic files, including stale alternatives, as data in the user prompt. A separate local MCP client obtains these through one read-only batch. It verifies the source text before either live request. No reference answers are supplied.
+
+`localBatchCalls` counts benchmark-side retrieval separately from model-selected `mcpCalls`. Preflight time includes server startup and fixture setup. Model time excludes that preparation. Negative `tokenDelta` means fewer tokens with prefetch. Check `bothCorrect` before interpreting savings. One pair cannot establish consistent improvement, and this experiment does not enable automatic source injection in normal sessions.
