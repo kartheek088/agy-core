@@ -48,3 +48,35 @@ test('AGY reported usage fields remain separate and missing counters stay unknow
   assert.deepEqual(report.usage,{...usage,cache_read_tokens:null});
   assert.equal(report.tokens,106);
 });
+
+import { realTasks } from '../benchmarks/real-tasks.mjs';
+import { score } from '../benchmarks/cc-pairs.mjs';
+import { route } from '../scripts/route.mjs';
+import { select } from '../scripts/pre-invocation.mjs';
+
+test('real prompts trigger investigation and score unknown actions and facts separately',()=>{
+  for (const task of realTasks) {
+    probe((mode,prompt,grade,fixture)=>{
+      assert.equal(select(prompt),'investigate');
+      assert.equal(fixture,task[6]);
+    },'automatic',task);
+    const code=task[3].map(pair=>{
+      const [s,a]=pair.split(' ');
+      return "status==='"+s+"' && action==='"+a+"'";
+    }).join(' || ');
+    const result=score(task,JSON.stringify({code,facts:task[5]}));
+    assert.equal(result.solved,true);
+    assert.equal(result.cases,task===realTasks[0]?90:128);
+    assert.deepEqual(result.wrong,[]);
+    assert.equal(score(task,JSON.stringify({code:code+" || action==='unknown'"})).solved,false);
+  }
+});
+
+test('routing answer key agrees with route under adapter constraints',()=>{
+  const task=realTasks[1];
+  for (const intent of task[7]) {
+    const r=route({intent,knownPaths:true,files:1,independent:2,tools:{reviewer:false,orchestration:false}});
+    const expected=[r.mode,r.skill && 'skill',r.review!=='as-needed' && 'reviewer',r.delegation.agents && 'delegate'].filter(Boolean);
+    assert.deepEqual(task[3].filter(x=>x.startsWith(intent+' ')),expected.map(a=>intent+' '+a));
+  }
+});

@@ -75,3 +75,9 @@ Run `node benchmarks/prefetch-pair.mjs` for a local check with no model calls. A
 ### Native prefetch delivery pair
 
 With native plugin 0.9.2 installed and source prefetch enabled, run `node ~/.local/share/agy-core/benchmarks/route-probe.mjs --pair`. This makes two authenticated shipping requests in random order. The baseline disables source prefetch for its own process. Both keep the same automatic MCP profile. The automatic arm uses the installed native hook, not source appended by the runner. The challenge travels in the same message as the source when present. The comparison requires matching challenges, zero baseline source bytes and positive automatic source bytes. A negative token delta favors automatic prefetch. Check correctness separately. A single pair cannot establish general savings. Earlier non-probe benchmark commands suppress the new native prefetch for comparability.
+
+### Two-project prefetch check
+
+From the CC checkout with prefetch enabled, run `node ~/.local/share/agy-core/benchmarks/route-probe.mjs --real`.
+Four signed-in requests compare prefetch off and on in opposite orders across CC c436759 and AGY-Core f77ee83 source subsets. Both arms keep the plugin enabled.
+Check verified delivery, passed/cases and wrong/missing facts before interpreting tokenDelta (automatic minus baseline). Compare cache counters too. These two Boolean coding exercises and eight facts per arm cannot establish general code quality, hallucination rates or consistent savings.

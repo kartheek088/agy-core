@@ -96,17 +96,23 @@ export function summarize(raw, score = grade) {
 export function run(mode, question = prompt, score = grade, fixture, env = {...process.env, AGY_CORE_NO_PREFETCH:'1'}) {
   const cwd = mkdtempSync(join(tmpdir(), 'cc-live-'));
   try {
-    if (fixture) {
+    if (fixture && typeof fixture === 'object') {
       for (const [name, body] of Object.entries(fixture)) {
         if (!/^[a-z_]+\.(js|py|md)$/.test(name)) throw Error('Bad fixture path');
         writeFileSync(join(cwd,name),body);
       }
     } else {
-      const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args]);
-      const files = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'supabase', 'package.json', 'README.md');
+      const core = fixture === 'core-snapshot';
+      const repo = core ? fileURLToPath(new URL('../', import.meta.url)) : process.cwd();
+      const revision = core ? '006803fa0e1f07adca385163e186d6b2290962e8' : commit;
+      const paths = core ? ['scripts','mcp','rules','skills','agents','plugin.json','hooks.json','package.json']
+        : ['src','supabase','package.json','README.md'];
+      const git = (...args) => execFileSync('git', ['--no-replace-objects', ...args], {cwd:repo});
+      const files = git('ls-tree', '-r', '--name-only', revision, '--', ...paths);
       for (const path of files.toString().trim().split('\n')) {
+        if (core && path.startsWith('scripts/parsers/')) continue;
         mkdirSync(dirname(join(cwd, path)), { recursive: true });
-        writeFileSync(join(cwd, path), git('show', commit + ':' + path));
+        writeFileSync(join(cwd, path), git('show', revision + ':' + path));
       }
     }
     execFileSync('git', ['init', '-q', '--template='], { cwd });
