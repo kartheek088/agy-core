@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 
 const url = 'https://github.com/kartheek088/agy-core.git';
-const release = 'f739d8712f487a4104f6188a5eaf61705a408253';
+const release = '46845307b1e314f9cc8bd04f4bcc492056160a8c';
 const home = homedir();
 const checkout = join(home, '.local/share/agy-core');
 const link = join(home, '.local/bin/agy-core');
