@@ -16,6 +16,9 @@ export function evidence(root,input,kind) {
   const terms=new Set((lower.match(/[a-z_$][\w$]{2,63}/g)??[]).filter(t=>!ignored.test(t)).slice(0,32));
   const identifiers=new Set((input.match(/[a-zA-Z_$][\w$]{4,63}/g)??[])
     .filter(t=>t.includes('_') || /[a-z][A-Z]/.test(t)).map(t=>t.toLowerCase()).filter(t=>terms.has(t)));
+  // Match ordinary workflow words to identifiers such as processCheckout and sendOtp.
+  const flows=new Set([...terms].filter(t=>/^(checkout|payments?|refunds?|login|register|registration|otp|email|cleanup|timetable|scheduling|authentication|webhook)$/.test(t)));
+  if (flows.has('cleanup')) flows.add('clean');
   if (!terms.size) return null;
   return freshInventoryBudget(()=>withinBudget(1200,()=>withRepository(root,repo=>{
     const paths=repo.paths.filter(([p])=>source.test(p) && !p.split('/').some(part=>part.startsWith('.')) &&
@@ -33,7 +36,9 @@ export function evidence(root,input,kind) {
       lines.forEach((line,i)=>{
         const n=matches(line,terms);
         const declaration=line.match(/\b(?:function|class|def|const|func)\s+([\w$]+)/i);
-        const value=(declaration && identifiers.has(declaration[1].toLowerCase())?15:0)+n*2+(n?10*matches(line,identifiers):0)+(n && /\b(?:def|class|function|const|export|func)\b/.test(line)?1:0);
+        const workflow=flows.size && line.length<=2048 &&
+          line.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z]+/).some(w=>flows.has(w));
+        const value=(workflow?5:0)+(declaration && identifiers.has(declaration[1].toLowerCase())?15:0)+n*2+(n?10*matches(line,identifiers):0)+(n && /\b(?:def|class|function|const|export|func)\b/.test(line)?1:0);
         if (value>best) { best=value; at=i; }
       });
       const defined=entry.definitions.some(row=>terms.has(row[1].toLowerCase()));

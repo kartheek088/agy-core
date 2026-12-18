@@ -12,7 +12,7 @@ const base = dirname(self);
 const server = join(base, 'mcp/server.mjs');
 const link = join(homedir(), '.local/bin/agy-core');
 const config = join(homedir(), '.gemini/config/mcp_config.json');
-const usage = 'agy-core install | connect [project] | history [session-prefix|--all|--projects|--project=folder] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
+const usage = 'agy-core install | connect [project] | history [session-prefix|--all|--projects|--project=folder] | benchmark | status | doctor | prefetch-on | prefetch-off | update | uninstall';
 const node = process.execPath;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -132,6 +132,7 @@ async function main([action, ...args]) {
     case 'prefetch-off':
       console.log('Trusted project source prefetch:', setting(homedir(),action.slice(9))?'enabled':'disabled');
       return;
+    case 'benchmark': return (await import('./benchmarks/compare.mjs')).benchmark();
     case 'history': {
       const child = spawnSync('python3', ['-I', '-B', join(base,'diagnostics/history.py'), ...args],
         {stdio:['ignore','inherit','inherit']});

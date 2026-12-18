@@ -55,7 +55,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     const list=execFileSync('agy',['mcp','list'],{encoding:'utf8',timeout:15000});
     if(!/^agy-core\s+stdio\s+enabled\s+.*--auto\s*$/m.test(list)) throw Error('Automatic MCP must be enabled.');
     if (process.argv[2]!=='--live') {
-      if (!setting(homedir()) || process.env.AGY_CORE_NO_PREFETCH==='1' || plugin.version!=='0.9.2')
+      if (!setting(homedir()) || process.env.AGY_CORE_NO_PREFETCH==='1' || plugin.version!=='0.10.0')
         throw Error('Update AGY-Core and enable prefetch first.');
       if (process.argv[2]==='--real') {
         const reverse=Boolean(randomInt(2));

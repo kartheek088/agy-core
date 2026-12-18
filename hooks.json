@@ -2,7 +2,23 @@
   "agy-core-routing": {
     "enabled": true,
     "PreInvocation": [
-      {"type": "command", "command": "node ./scripts/pre-invocation.mjs", "timeout": 3}
+      {
+        "type": "command",
+        "command": "node ./scripts/pre-invocation.mjs",
+        "timeout": 3
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|sed_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/pre-invocation.mjs",
+            "timeout": 3
+          }
+        ]
+      }
     ]
   }
 }

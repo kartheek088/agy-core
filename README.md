@@ -1,6 +1,6 @@
 # AGY-Core
 
-**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.9.2`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
+**AGY-Core** (`v0.10.0-mcp.preview.2`) is a security-hardened local engineering toolkit that packages an **Antigravity (`v0.10.0`) native plugin** and a **local stdio Model Context Protocol (MCP) server preview** sharing the same Node.js analysis, workflow, and state engines.
 
 It gives AI coding agents bounded, descriptor-pinned codebase retrieval, static dependency graphs, centrality-ranked repo maps, workflow routing, revisioned task checkpoints, and evidence-backed quality gates—without sending telemetry, opening network listeners, or executing untrusted repository code.
 
@@ -15,6 +15,14 @@ npx --yes git+https://github.com/kartheek088/agy-core.git install
 Install once, then launch `agy` in a trusted Git project or subdirectory. The user-wide read-only MCP registration uses `--auto`. Each server process resolves the nearest standalone Git checkout from its launch directory once. Concurrent sessions do not rewrite the registration. Outside Git, only idle health is exposed. Restart AGY after installing. Existing users can run `~/.local/bin/agy-core update` to migrate from a managed fixed root.
 
 The [npm installer](npm/) is a separate package. After its first public release, the equivalent command is `npx agy-core install`. Maintainers publish from a clean checkout with `npm publish ./npm --access public --tag latest` after reviewing the packed files and pinned revision. The repository root stays private on npm.
+
+### v0.10.0 verification and comparison
+
+With trusted prefetch enabled, supported editor tools get local syntax checks on bounded JS, JSX, TS, TSX and JSON edits. The plugin appends warnings for unresolved explicit relative imports, unfiltered deleteMany calls, ignored mail results and possible sensitive logs. These are review hints. Shell edits, unsupported syntax and files omitted by policy may receive no checks. No application code is executed.
+The hook recognizes common workflows such as checkout and login and reuses identical excerpts across turns when the conversation and workspace match. A private file at ~/.agy-core-context-v1 holds up to 64 hashed entries with timestamps and step numbers. Entries expire for reuse after 15 minutes.
+
+`agy-core history` includes decoded tool coverage, completed AGY-Core call records and separate injection markers when available. Absence of a marker cannot establish inactivity.
+For the optional 30-request comparison, read the [benchmark instructions](BENCHMARKS.md#development-comparison-for-v0100) first. It temporarily changes the active profile.
 
 ### Local session history
 

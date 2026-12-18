@@ -35,7 +35,7 @@ test('workspace lifecycle strictly validates the bundle and reversibly updates o
   const f = fixture(t);
   if (!f) return;
   assert.equal(f.json('health').installed, null);
-  assert.equal(f.json('install').installed, '0.9.2');
+  assert.equal(f.json('install').installed, '0.10.0');
   assert.equal(f.json('health').validation, 'strict passed');
   assert.equal(readdirSync(join(f.installed, 'skills')).length, 12);
   assert.ok(existsSync(join(f.installed, 'agents/agy-independent-reviewer.md')));
@@ -45,7 +45,7 @@ test('workspace lifecycle strictly validates the bundle and reversibly updates o
   writeFileSync(manifest, JSON.stringify({ ...prior, version: '0.5.1' }));
   const updated = f.json('update');
   assert.equal(updated.previous, '0.5.1');
-  assert.equal(updated.installed, '0.9.2');
+  assert.equal(updated.installed, '0.10.0');
   assert.equal(f.json('rollback', '--backup', updated.backup).installed, '0.5.1');
   const removed = f.json('remove');
   assert.equal(f.json('health').installed, null);
@@ -103,7 +103,7 @@ test('rollback and health reject nested links before AGY can discover them', t =
   rmSync(rules);
   symlinkSync(external, rules);
   assert.match(f.run('rollback', '--backup', backup).stderr, /Unsafe/);
-  assert.equal(f.json('health').installed, '0.9.2');
+  assert.equal(f.json('health').installed, '0.10.0');
   const activeRule = join(f.installed, 'rules/AGENTS.md');
   rmSync(activeRule);
   symlinkSync(external, activeRule);
@@ -120,7 +120,7 @@ test('native global installation stages only the bundle and updates discovery in
   for (let i = 0; i < 2; i++) {
     const installed = spawnSync(process.execPath, [helper, 'global-install'], options);
     assert.equal(installed.status, 0, installed.stderr);
-    assert.equal(JSON.parse(installed.stdout).installed, '0.9.2');
+    assert.equal(JSON.parse(installed.stdout).installed, '0.10.0');
   }
   const listing = spawnSync('agy', ['plugin', 'list', '--json'], options);
   assert.equal(listing.status, 0, listing.stderr);

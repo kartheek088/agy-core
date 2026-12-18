@@ -76,3 +76,44 @@ test('automatic pair requires matching challenges for both arms and separates co
   assert.equal(report.bothCorrect,false);
   assert.equal(automaticPair((mode,q,grade)=>({mode,...grade('{}')})).tokenDelta,null);
 });
+
+test('reuse is scoped to one conversation and invalidates changed evidence',async t=>{
+  const {home,root,call}=setup(t,{'checkout.js':'export function checkout(){return 1}'},'Fix checkout');
+  setting(home,'on');
+  const event={conversationId:'session',initialNumSteps:0};
+  assert.equal((await call(event)).injectSteps.length,2);
+  event.initialNumSteps=4;
+  assert.match((await call(event)).injectSteps[0].systemMessage.systemMessage,/Reuse/);
+  assert.equal((await call({...event,conversationId:'next'})).injectSteps.length,2);
+  writeFileSync(join(root,'checkout.js'),'export function checkout(){return 2}');
+  assert.doesNotMatch(JSON.stringify(await call(event)),/Reuse unchanged/);
+});
+
+test('post-edit checks syntax and relative imports without executing code',async t=>{
+  const {home,root,call}=setup(t,{'checkout.js':'export default 1'},'Fix checkout');
+  const path=join(root,'checkout.js');
+  const edit={hookEventName:'PostToolUse',toolCall:{name:'edit_file',args:{path}},result:'edited'};
+  writeFileSync(path,'export const = ;');
+  assert.deepEqual(await call(edit),{});
+  setting(home,'on');
+  assert.match((await call(edit)).overwriteResult,/^edited.*\n.*Parser rejected/);
+  writeFileSync(path,"import './missing.js';");
+  assert.match((await call(edit)).overwriteResult,/relative import/);
+  writeFileSync(path,"throw Error('never execute');");
+  assert.deepEqual(await call(edit),{});
+  assert.deepEqual(await call({...edit,error:'failed'}),{});
+});
+
+test('edit review distinguishes scoped operations and flags discarded mail and sensitive logging',async t=>{
+  const {home,root,call}=setup(t,{'controller.js':'export default 1'},'Fix checkout');
+  setting(home,'on');
+  const path=join(root,'controller.js');
+  const edit={hookEventName:'PostToolUse',toolCall:{name:'write_file',args:{path}},result:'ok'};
+  writeFileSync(path,'async function update(){ await sendMail({}); console.log(subject); await Order.deleteMany({}); }');
+  const report=(await call(edit)).overwriteResult;
+  assert.match(report,/Unfiltered deleteMany/);
+  assert.match(report,/Mail result discarded/);
+  assert.match(report,/sensitive log/);
+  writeFileSync(path,'async function update(){ const r=await sendMail({}); await Order.deleteMany({fixture:true}); return r; }');
+  assert.deepEqual(await call(edit),{});
+});

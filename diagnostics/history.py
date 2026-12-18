@@ -177,17 +177,49 @@ def projects(paths, target):
                           unassignedOrUnreadable=skipped), separators=(',', ':')))
 
 
+def activity(db):
+    columns = {c[1] for c in db.execute('PRAGMA table_info(steps)')}
+    if not {'step_type', 'status', 'metadata', 'step_payload'} <= columns:
+        return None
+    decoded = calls = tool_rows = suggestions = excerpts = 0
+    query = """SELECT step_type,status,CASE WHEN length(metadata)<=? THEN metadata END,
+               CASE WHEN step_type=101 AND length(step_payload)<=? THEN step_payload END
+               FROM steps WHERE step_type IN (101,132)"""
+    for kind, status, meta, payload in db.execute(query, (LIMIT, LIMIT)):
+        if kind == 101:
+            suggestions += int(b'use agy-core agy_' in (payload or b''))
+            excerpts += int(b'AGY-Core JSON is partial' in (payload or b''))
+            continue
+        tool_rows += 1
+        try:
+            step = fields(memoryview(meta), {4: 2, 29: 2})
+            call = fields(step.get(29) or step.get(4) or b'', {2: 2, 3: 2})
+            name = bytes(call.get(2, b''))
+            if not name:
+                continue
+            decoded += 1
+            if name == b'call_mcp_tool' and status == 3:
+                args = json.loads(bytes(call.get(3, b'')))
+                if isinstance(args, dict) and args.get('ServerName') == 'agy-core':
+                    calls += 1
+        except (ValueError, TypeError, RecursionError):
+            continue
+    return dict(toolRows=tool_rows, decodedToolNames=decoded, completedCoreCalls=calls if decoded else None,
+                suggestionMarkers=suggestions, prefetchMarkers=excerpts)
+
+
 def report(path):
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
         db.execute('PRAGMA query_only=ON')
         db.execute('PRAGMA trusted_schema=OFF')
         db.execute('BEGIN')
         gen, steps = scan(db, True), scan(db, False)
+        usage = activity(db)
     complete = [x for x in (gen, steps) if x and x['status'] == 'complete']
     match = None
     if len(complete) == 2:
         match = all(gen['counters'][k] == steps['counters'][k] for k in ('input', 'output'))
-    return dict(generations=gen, responseSteps=steps, totalsAgree=match,
+    return dict(generations=gen, responseSteps=steps, totalsAgree=match, activity=usage,
                 sessionTokens=complete[0]['observedTokens'] if complete and match is not False else None)
 
 

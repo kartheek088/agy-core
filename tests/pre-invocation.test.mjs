@@ -38,3 +38,10 @@ test('hook uses only managed auto projects and never reflects prompt text',t=>{
     else assert.deepEqual(JSON.parse(result.stdout),{});
   }
 });
+
+test('workflow routing and user restrictions',()=>{
+  for(const p of ['Fix checkout','Integrate Brevo for order confirmation emails','OTP not working','Debug failed login'])
+    assert.equal(select(p),'investigate');
+  for(const p of ['Fix a checkout typo','Fix checkout without tools','Fix checkout single file','Do not read files, fix login'])
+    assert.equal(select(p),null);
+});

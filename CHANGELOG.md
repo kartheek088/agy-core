@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## Native plugin 0.10.0
+
+- Route ordinary development requests, reuse unchanged excerpts and check supported edits locally.
+- Distinguish recorded MCP calls from hook markers. Add a paired benchmark across four local project histories.
+
+## Earlier changes
 
 - Reuse session index summaries, support compact multi-term agy_investigate requests and add CC retrieval and live diagnostics.
 - Detect the Git workspace per read-only MCP process, handle blank profiles, and preserve malformed configuration for repair.

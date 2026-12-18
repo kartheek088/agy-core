@@ -98,8 +98,9 @@ export function run(mode, question = prompt, score = grade, fixture, env = {...p
   try {
     if (fixture && typeof fixture === 'object') {
       for (const [name, body] of Object.entries(fixture)) {
-        if (!/^[a-z_]+\.(js|py|md)$/.test(name)) throw Error('Bad fixture path');
-        writeFileSync(join(cwd,name),body);
+        if (!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(js|jsx|py|sql|md)$/.test(name)) throw Error('Bad fixture path');
+        mkdirSync(dirname(join(cwd,name)),{recursive:true});
+        writeFileSync(join(cwd,name),body,{flag:'wx'});
       }
     } else {
       const core = fixture === 'core-snapshot';
@@ -118,7 +119,7 @@ export function run(mode, question = prompt, score = grade, fixture, env = {...p
     execFileSync('git', ['init', '-q', '--template='], { cwd });
     execFileSync('git', ['add', '.'], { cwd });
     const instruction = mode === 'directed' ? ' Prefer one agy-core agy_investigate call for evidence and read only missing ranges.' : '';
-    const child = spawnSync('agy', ['--sandbox', '--mode', 'plan', '--model', model,
+    const child = spawnSync('agy', ['--sandbox', '--mode', 'plan', '--model', model, ...(['stock','core'].includes(mode)?['--effort','medium']:[]),
       '--print-timeout', '150s', '--output-format', 'stream-json', '-p', question + instruction],
       { cwd, env, encoding: 'utf8', timeout: 170000, maxBuffer: 16 * 1024 * 1024 });
     if (child.status !== 0) throw new Error('AGY did not finish. Check sign-in, model availability, sandbox support and quota.');

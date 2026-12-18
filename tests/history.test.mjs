@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 
-function fixture(t, rows, metadata) {
+function fixture(t, rows, metadata, activity) {
   const home=mkdtempSync(join(tmpdir(),'history-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const root=join(home,'.gemini/antigravity-cli/conversations');
@@ -23,6 +23,7 @@ function fixture(t, rows, metadata) {
     db.exec('CREATE TABLE trajectory_metadata_blob(data BLOB)');
     db.prepare('INSERT INTO trajectory_metadata_blob VALUES(?)').run(metadata(home));
   }
+  if (activity) activity(db);
   db.close();
   symlinkSync(file,join(root,'00000000-756b-4530-a03c-16f58b53998a.db'));
   return (...args)=>{
@@ -85,4 +86,17 @@ test('legacy workspace and unknown counts',t=>{
 test('mixed workspace sessions are not counted twice',t=>{
   const run=fixture(t,[row],home=>Buffer.concat([field(58,home+'/cc'),field(58,home+'/agentictt')]));
   assert.deepEqual(run('--projects'),{projects:[],unassignedOrUnreadable:1});
+});
+
+test('history counts structured completed calls separately from mentions and injected markers',t=>{
+  const r=fixture(t,[row],null,db=>{
+    db.exec('ALTER TABLE steps ADD COLUMN status INTEGER; ALTER TABLE steps ADD COLUMN step_payload BLOB');
+    const insert=db.prepare('INSERT INTO steps VALUES(?,?,?,?)');
+    const call=field(34,Buffer.concat([field(18,'call_mcp_tool'),field(26,'{"ServerName":"agy-core","ToolName":"agy_map"}')]));
+    insert.run(132,call,3,null);
+    insert.run(132,call,7,null);
+    insert.run(101,null,3,Buffer.from('AGY-Core JSON is partial'));
+    insert.run(15,null,3,Buffer.from('call_mcp_tool'));
+  })();
+  assert.deepEqual(r.activity,{toolRows:3,decodedToolNames:2,completedCoreCalls:1,suggestionMarkers:0,prefetchMarkers:1});
 });

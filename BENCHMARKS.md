@@ -81,3 +81,27 @@ With native plugin 0.9.2 installed and source prefetch enabled, run `node ~/.loc
 From the CC checkout with prefetch enabled, run `node ~/.local/share/agy-core/benchmarks/route-probe.mjs --real`.
 Four signed-in requests compare prefetch off and on in opposite orders across CC c436759 and AGY-Core f77ee83 source subsets. Both arms keep the plugin enabled.
 Check verified delivery, passed/cases and wrong/missing facts before interpreting tokenDelta (automatic minus baseline). Compare cache counters too. These two Boolean coding exercises and eight facts per arm cannot establish general code quality, hallucination rates or consistent savings.
+
+## Development comparison for v0.10.0
+
+Close other AGY sessions and run `~/.local/bin/agy-core benchmark` with trusted prefetch enabled.
+The runner reads twelve pinned source files from local Git history under ~/CareDent, ~/algodon-redesign-concept, ~/agentictt and ~/cc.
+It preflights every snapshot before the first request. See `benchmarks/development.mjs` for paths and commits.
+Only run this comparison when permitted to share those files with the signed-in Gemini account. Normal AGY history retention applies.
+
+The runner temporarily disables the AGY-Core plugin and MCP registration profile-wide during each stock request. Other settings and integrations stay in place.
+It checks both registrations, restores them in a finally block, rejects detected stock contamination, and refuses concurrent benchmark runs.
+If killed abruptly, check for a running process before removing the empty ~/.agy-core-benchmark-lock directory and run
+`agy plugin enable agy-core && agy mcp enable agy-core`.
+
+Five source-based tasks cover OTP dispatch, cleanup scope, payment transitions, timetable collisions and dare permissions.
+Each has three rounds with alternating order, new disposable workspaces, the same prompt, Gemini 4 Hydrogen Medium and medium effort.
+The 30 requests use plan mode. Each generates a bounded JavaScript predicate plus four factual answers.
+The grader interprets a restricted grammar against 282 cases per mode per round. It never runs generated JavaScript.
+The benchmark does not edit a project or exercise the post-edit hook. These scores cover the selected conditions and claims only.
+No full application, delivery provider or production database is tested.
+
+Compare tokenReductionPct against 15, adoptionPct against 90, accuracyPointChange against 10 and wrongFactReductionPct against 30.
+Adoption counts a returned receipt with source excerpts or an observed AGY-Core tool call. Receipt delivery alone cannot establish reliance.
+Accuracy gives every task equal weight. Missing facts or zero stock errors leave relative error reduction unknown.
+Inspect regressions and individual rows before accepting savings. Repeated runs of the same tasks are correlated. Cache state and temperature are uncontrolled.
