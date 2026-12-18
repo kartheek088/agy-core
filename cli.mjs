@@ -12,7 +12,7 @@ const base = dirname(self);
 const server = join(base, 'mcp/server.mjs');
 const link = join(homedir(), '.local/bin/agy-core');
 const config = join(homedir(), '.gemini/config/mcp_config.json');
-const usage = 'agy-core install | connect [project] | history [session-prefix|--all] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
+const usage = 'agy-core install | connect [project] | history [session-prefix|--all|--projects|--project=folder] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
 const node = process.execPath;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 

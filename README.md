@@ -18,6 +18,8 @@ The [npm installer](npm/) is a separate package. After its first public release,
 
 ### Local session history
 
+Use `agy-core history --project=agentictt` for an exact workspace relative to home, or `agy-core history --projects` to group all saved workspaces. Groups use exact paths and display folder names and session prefixes. Missing or mixed workspaces are excluded. Only sessions with a known total contribute to recordedTokens. Workspace membership cannot establish which plugins were enabled.
+
 Run `agy-core history` for the most recently modified conversation, `agy-core history 10ad60b3` for a unique ID prefix or `agy-core history --all` for one JSON line per conversation. Requires Python 3 with sqlite3. This reads local AGY conversation databases on demand without launching Gemini or exporting conversation text. Output includes session IDs.
 
 The experimental decoder uses the protobuf layout from CLI 1.5.27. Validate against a known stream-json result after CLI upgrades. `sessionTokens` sums recorded input and output once across a fully covered source. Thinking and cache counters are separate. Generation and response-step counts are alternative views. Missing coverage in both or conflicting complete totals leave the session total null. `observedTokens` covers only rows recording both counters. Temperature includes only explicit values in saved completion settings. Omitted fields are unknown.

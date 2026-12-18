@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 
-function fixture(t, rows) {
+function fixture(t, rows, metadata) {
   const home=mkdtempSync(join(tmpdir(),'history-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const root=join(home,'.gemini/antigravity-cli/conversations');
@@ -18,6 +18,10 @@ function fixture(t, rows) {
     db.prepare('INSERT INTO gen_metadata VALUES(?)').run(Buffer.from(g,'hex'));
     db.prepare('INSERT INTO steps VALUES(15,?)').run(Buffer.from(s,'hex'));
     db.prepare('INSERT INTO steps VALUES(132,?)').run(Buffer.from(s,'hex'));
+  }
+  if (metadata) {
+    db.exec('CREATE TABLE trajectory_metadata_blob(data BLOB)');
+    db.prepare('INSERT INTO trajectory_metadata_blob VALUES(?)').run(metadata(home));
   }
   db.close();
   symlinkSync(file,join(root,'00000000-756b-4530-a03c-16f58b53998a.db'));
@@ -57,4 +61,28 @@ test('history handles absent usage and a step-only fallback',t=>{
   assert.equal(r.sessionTokens,12469);
   assert.equal(r.generations.observedTokens,null);
   assert.equal(r.generations.configuredTemperatureRows,null);
+});
+
+function field(tag,body) {
+  const b=Buffer.from(body);
+  assert.ok(b.length<128);
+  return Buffer.concat([Buffer.from([tag,b.length]),b]);
+}
+test('project history uses workspace URIs and exact paths, never title guesses',t=>{
+  const run=fixture(t,[row,row],home=>field(58,'file://'+home+'/agentictt/'));
+  const r=run('--project=agentictt');
+  assert.equal(r.projects[0].recordedTokens,24938);
+  assert.equal(r.projects[0].generations,2);
+  assert.deepEqual(run('--projects'),r);
+  assert.deepEqual(run('--project=agent').projects,[]);
+});
+test('legacy workspace and unknown counts',t=>{
+  const run=fixture(t,[['','']],home=>field(10,field(10,'file://'+home+'/my%20app')));
+  const r=run('--project=my app');
+  assert.equal(r.projects[0].recordedTokens,null);
+  assert.equal(r.projects[0].counted,0);
+});
+test('mixed workspace sessions are not counted twice',t=>{
+  const run=fixture(t,[row],home=>Buffer.concat([field(58,home+'/cc'),field(58,home+'/agentictt')]));
+  assert.deepEqual(run('--projects'),{projects:[],unassignedOrUnreadable:1});
 });
