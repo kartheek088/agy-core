@@ -16,6 +16,14 @@ Install once, then launch `agy` in a trusted Git project or subdirectory. The us
 
 The [npm installer](npm/) is a separate package. After its first public release, the equivalent command is `npx agy-core install`. Maintainers publish from a clean checkout with `npm publish ./npm --access public --tag latest` after reviewing the packed files and pinned revision. The repository root stays private on npm.
 
+### Local session history
+
+Run `agy-core history` for the most recently modified conversation, `agy-core history 10ad60b3` for a unique ID prefix or `agy-core history --all` for one JSON line per conversation. Requires Python 3 with sqlite3. This reads local AGY conversation databases on demand without launching Gemini or exporting conversation text. Output includes session IDs.
+
+The experimental decoder uses the protobuf layout from CLI 1.5.27. Validate against a known stream-json result after CLI upgrades. `sessionTokens` sums recorded input and output once across a fully covered source. Thinking and cache counters are separate. Generation and response-step counts are alternative views. Missing coverage in both or conflicting complete totals leave the session total null. `observedTokens` covers only rows recording both counters. Temperature includes only explicit values in saved completion settings. Omitted fields are unknown.
+
+Coverage is relative to saved rows. Compaction, separately stored subagents, retries or live writes can affect historical coverage. These counts measure recorded usage. Measuring savings requires a matched baseline.
+
 ### Automatic routing
 
 The native plugin includes a [PreInvocation hook](https://antigravity.google/docs/hooks/). It checks the first model invocation for cross-module or caller questions and can add a short, fixed tool suggestion. It skips explicit MCP instructions, disabled or fixed registrations, unsupported projects and ambiguous multiple workspaces. It never copies prompt text into that suggestion, stores prompts, invokes an extra model or changes permissions. The model chooses the tools. An enabled hook is not proof of invocation or savings. Use direct reads for small tasks.

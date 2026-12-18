@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, mkdirSync, rmSync, symlinkSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+
+function fixture(t, rows) {
+  const home=mkdtempSync(join(tmpdir(),'history-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const root=join(home,'.gemini/antigravity-cli/conversations');
+  mkdirSync(root,{recursive:true});
+  const file=join(root,'10ad60b3-756b-4530-a03c-16f58b53998a.db');
+  const db=new DatabaseSync(file);
+  db.exec('CREATE TABLE gen_metadata(data BLOB); CREATE TABLE steps(step_type INTEGER,metadata BLOB)');
+  for (const [g,s] of rows) {
+    db.prepare('INSERT INTO gen_metadata VALUES(?)').run(Buffer.from(g,'hex'));
+    db.prepare('INSERT INTO steps VALUES(15,?)').run(Buffer.from(s,'hex'));
+    db.prepare('INSERT INTO steps VALUES(132,?)').run(Buffer.from(s,'hex'));
+  }
+  db.close();
+  symlinkSync(file,join(root,'00000000-756b-4530-a03c-16f58b53998a.db'));
+  return (...args)=>{
+    const before=readFileSync(file);
+    const out=execFileSync(process.execPath,['cli.mjs','history',...args],{env:{...process.env,HOME:home},encoding:'utf8'});
+    assert.deepEqual(before,readFileSync(file));
+    return JSON.parse(out);
+  };
+}
+// 12446 input + 23 output including 21 thinking, 500 cached. Configured temperature 0.5.
+const row=['0a17220a109e611817481528f4037a0929000000000000e03f','4a0a109e611817481528f403'];
+test('history counts each generation once, separates cache and temperature',t=>{
+  const run=fixture(t,[row,row]);
+  const r=run('10ad60b3');
+  assert.equal(r.sessionTokens,24938);
+  assert.equal(r.totalsAgree,true);
+  assert.deepEqual(r.generations.configuredTemperatureRows,{'0.5':2});
+  assert.equal(r.generations.counters.cacheRead,1000);
+  assert.equal(r.generations.counters.thinking,42);
+  assert.deepEqual(run('--all'),r);
+});
+test('history never reports malformed or incomplete coverage as full usage',t=>{
+  const r=fixture(t,[row,['0aff',''],['0a0422021001','']])();
+  assert.equal(r.sessionTokens,null);
+  assert.equal(r.generations.observedTokens,12469);
+  assert.equal(r.generations.invalid,1);
+  assert.equal(r.generations.status,'partial');
+});
+test('history rejects conflicting totals',t=>{
+  const r=fixture(t,[[row[0],'4a0410011802']])();
+  assert.equal(r.sessionTokens,null);
+  assert.equal(r.totalsAgree,false);
+});
+test('history handles absent usage and a step-only fallback',t=>{
+  const r=fixture(t,[['',row[1]]])();
+  assert.equal(r.sessionTokens,12469);
+  assert.equal(r.generations.observedTokens,null);
+  assert.equal(r.generations.configuredTemperatureRows,null);
+});

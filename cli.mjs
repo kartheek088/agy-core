@@ -12,7 +12,7 @@ const base = dirname(self);
 const server = join(base, 'mcp/server.mjs');
 const link = join(homedir(), '.local/bin/agy-core');
 const config = join(homedir(), '.gemini/config/mcp_config.json');
-const usage = 'agy-core install | connect [project] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
+const usage = 'agy-core install | connect [project] | history [session-prefix|--all] | status | doctor | prefetch-on | prefetch-off | update | uninstall';
 const node = process.execPath;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -124,7 +124,7 @@ function install() {
 
 async function main([action, ...args]) {
   if (!action || action === '--help') return console.log(usage);
-  if (args.length > (action === 'connect' ? 1 : 0)) throw new Error(usage);
+  if (args.length > (['connect','history'].includes(action) ? 1 : 0)) throw new Error(usage);
   if (process.platform !== 'linux' || !process.getuid() || !existsSync('/proc/self/fd') ||
       Number(process.versions.node.split('.')[0]) < 22) throw new Error('Use non-root Linux with procfs and Node 22+.');
   switch (action) {
@@ -132,6 +132,13 @@ async function main([action, ...args]) {
     case 'prefetch-off':
       console.log('Trusted project source prefetch:', setting(homedir(),action.slice(9))?'enabled':'disabled');
       return;
+    case 'history': {
+      const child = spawnSync('python3', ['-I', '-B', join(base,'diagnostics/history.py'), ...args],
+        {stdio:['ignore','inherit','inherit']});
+      if (child.error) throw new Error('History requires Python 3 with sqlite3.');
+      process.exitCode = child.status ?? 1;
+      return;
+    }
     case 'install': return install();
     case 'update': {
       if (run('git', 'branch', '--show-current') !== 'main' || run('git', 'status', '--porcelain')) {
